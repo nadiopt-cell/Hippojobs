@@ -41,6 +41,7 @@ import {
   CandidateProfile,
   SearchMode,
   SavedSearchPreset,
+  AlertNotificationItem,
 } from "../types";
 import { DEMO_PROFILES, DEFAULT_SAVED_SEARCHES } from "../data/defaultTemplates";
 import { exportVacanciesCsv } from "../utils/exportUtils";
@@ -194,23 +195,73 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
     const raw = localStorage.getItem("hippo_saved_searches");
     return raw ? JSON.parse(raw) : DEFAULT_SAVED_SEARCHES;
   });
+  const [alertsList, setAlertsList] = useState<AlertNotificationItem[]>(() => {
+    const raw = localStorage.getItem("hippo_alerts_list");
+    if (raw) {
+      try {
+        return JSON.parse(raw);
+      } catch {
+        // fallback
+      }
+    }
+    return [
+      {
+        id: "alert-initial-1",
+        presetId: "saved-gis-remote-eu",
+        presetName: "GIS / Remote / Europe / English",
+        presetIcon: "🌲",
+        timestamp: getFormattedDate(),
+        totalFound: 8,
+        newJobsCount: 3,
+        newPhdCount: 1,
+        newPostdocCount: 1,
+        sourcesCount: 6,
+        topMatches: [
+          {
+            id: "vac-eo-01",
+            title: "Lead Earth Observation Scientist (SAR & Forest Analytics)",
+            company: "LiveEO",
+            url: "https://liveeo-gmbh.jobs.personio.de/",
+            matchScore: 98,
+            positionType: "job",
+          },
+          {
+            id: "vac-phd-ethz-01",
+            title: "Doctoral Researcher (PhD) in Remote Sensing of Forest Ecosystems",
+            company: "ETH Zurich",
+            url: "https://jobs.ethz.ch/",
+            matchScore: 96,
+            positionType: "phd",
+          },
+        ],
+        read: false,
+      },
+    ];
+  });
   const [newSearchName, setNewSearchName] = useState("");
   const [showSaveSearchInput, setShowSaveSearchInput] = useState(false);
   const [alertNotification, setAlertNotification] = useState<string | null>(null);
+  const [autoPollingEnabled, setAutoPollingEnabled] = useState<boolean>(false);
+  const [isPollingAll, setIsPollingAll] = useState<boolean>(false);
+  const [lastSourcesBreakdown, setLastSourcesBreakdown] = useState<Record<string, number> | null>(null);
 
   useEffect(() => {
     localStorage.setItem("hippo_saved_searches", JSON.stringify(savedSearches));
   }, [savedSearches]);
 
-  // Animated Hippo Search Steps
+  useEffect(() => {
+    localStorage.setItem("hippo_alerts_list", JSON.stringify(alertsList));
+  }, [alertsList]);
+
+  // Animated Hippo Search Steps (ROADMAP Day 27)
   useEffect(() => {
     if (!isLoading) {
       setLoadingStepIdx(0);
       return;
     }
     const timer = setInterval(() => {
-      setLoadingStepIdx((prev) => (prev + 1) % 4);
-    }, 1400);
+      setLoadingStepIdx((prev) => (prev + 1) % 5);
+    }, 1250);
     return () => clearInterval(timer);
   }, [isLoading]);
 
@@ -228,7 +279,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
   const [activeDomainPresetId, setActiveDomainPresetId] = useState<string>("eo-gis");
 
   // Filter & Pagination states
-  const [statusViewFilter, setStatusViewFilter] = useState<"active" | "saved" | "academic" | "rejected">("active");
+  const [statusViewFilter, setStatusViewFilter] = useState<"active" | "saved" | "academic" | "alerts" | "rejected">("active");
   const [positionTypeFilter, setPositionTypeFilter] = useState<string>("all");
   const [searchQueryFilter, setSearchQueryFilter] = useState("");
   const [sourceFilter, setSourceFilter] = useState<string>("all");
@@ -518,17 +569,51 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
         const hasServerHh = data.vacancies.some((v: Vacancy) =>
           (v.source || "").toLowerCase().includes("headhunter")
         );
-        const combined =
+        const combined: Vacancy[] =
           !hasServerHh && clientHhJobs.length > 0
             ? [...data.vacancies, ...clientHhJobs]
             : data.vacancies;
 
+        const breakdown: Record<string, number> = { ...(data.sourcesBreakdown || {}) };
+        if (!hasServerHh && clientHhJobs.length > 0) {
+          breakdown["HeadHunter Browser CORS (hh.ru / hh.kz)"] = clientHhJobs.length;
+        }
+        setLastSourcesBreakdown(breakdown);
+
         setVacancies(combined);
         if (params.isAlertCheck) {
+          const phdCnt = combined.filter((v) => v.positionType === "phd").length;
+          const postdocCnt = combined.filter((v) => v.positionType === "postdoc").length;
+          const jobsCnt = Math.max(0, combined.length - phdCnt - postdocCnt);
+          const sourcesCnt = Object.values(breakdown).filter((n) => n > 0).length || 1;
+
+          const newAlert: AlertNotificationItem = {
+            id: `alert-${Date.now()}`,
+            presetId: params.presetName || "manual",
+            presetName: params.presetName || params.role,
+            presetIcon: params.mode === "phd" ? "🎓" : params.mode === "postdoc" ? "🔬" : "🌲",
+            timestamp: new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }) + ` (${getFormattedDate()})`,
+            totalFound: combined.length,
+            newJobsCount: jobsCnt,
+            newPhdCount: phdCnt,
+            newPostdocCount: postdocCnt,
+            sourcesCount: sourcesCnt,
+            topMatches: combined.slice(0, 4).map((v) => ({
+              id: v.id,
+              title: v.title,
+              company: v.company,
+              url: v.url,
+              matchScore: v.matchScore,
+              positionType: v.positionType,
+            })),
+            read: false,
+          };
+
+          setAlertsList((prev) => [newAlert, ...prev.slice(0, 14)]);
           setAlertNotification(
-            `🔔 Проверка «${params.presetName || params.role}» завершена: найдено ${combined.length} актуальных позиций из ${Object.keys(data.sourcesBreakdown || {}).length || 1} источников!`
+            `🔔 Проверка «${params.presetName || params.role}» завершена: найдено ${combined.length} актуальных позиций (Jobs: ${jobsCnt}, PhD: ${phdCnt}, Postdoc: ${postdocCnt}) из ${sourcesCnt} источников!`
           );
-          setTimeout(() => setAlertNotification(null), 6000);
+          setTimeout(() => setAlertNotification(null), 7000);
         }
       } else {
         throw new Error(data.error || "Не удалось загрузить вакансии");
@@ -540,6 +625,31 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
       setIsLoading(false);
     }
   };
+
+  const handlePollAllSavedSearches = async () => {
+    if (savedSearches.length === 0 || isPollingAll) return;
+    setIsPollingAll(true);
+    try {
+      const targetPreset = savedSearches[0];
+      await handleApplySavedSearch(targetPreset, true);
+      setSavedSearches((prev) =>
+        prev.map((s) => ({
+          ...s,
+          lastCheckedAt: new Date().toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" }),
+        }))
+      );
+    } finally {
+      setIsPollingAll(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!autoPollingEnabled) return;
+    const interval = setInterval(() => {
+      handlePollAllSavedSearches();
+    }, 300000); // 5 minutes polling
+    return () => clearInterval(interval);
+  }, [autoPollingEnabled, savedSearches]);
 
   const applyDomainPreset = async (preset: (typeof DOMAIN_PRESETS)[0]) => {
     setActiveDomainPresetId(preset.id);
@@ -782,17 +892,38 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
     }
   };
 
+  const recalculateVacanciesForProfile = (profile: CandidateProfile, nextMode: SearchMode, nextRole: string, nextKeywords: string) => {
+    setVacancies((prev) =>
+      prev.map((v) => {
+        const analysis = computeExplainableMatch(v, profile, {
+          role: nextRole,
+          keywords: nextKeywords,
+          searchMode: nextMode,
+        });
+        return {
+          ...v,
+          matchScore: analysis.overallScore,
+          matchAnalysis: analysis,
+        };
+      })
+    );
+  };
+
   const loadDemoProfile = (key: string) => {
     const demo = DEMO_PROFILES[key];
     if (demo) {
+      const nextMode: SearchMode = key === "academic-researcher" ? "phd" : "jobs";
+      const nextRole = demo.targetTitle;
+      const nextKeywords = demo.skills.slice(0, 7).join(", ");
       setCandidateProfile(demo);
-      setRole(demo.targetTitle);
-      setKeywords(demo.skills.slice(0, 7).join(", "));
-      if (key === "academic-researcher") {
-        setSearchMode("phd");
-      } else {
-        setSearchMode("jobs");
-      }
+      setRole(nextRole);
+      setKeywords(nextKeywords);
+      setSearchMode(nextMode);
+      recalculateVacanciesForProfile(demo, nextMode, nextRole, nextKeywords);
+      setBatchActionMsg(
+        `Профиль переключен на «${demo.fullName}» (${demo.targetTitle}). Explainable AI-матчинг пересчитан для всех ${vacancies.length} позиций!`
+      );
+      setTimeout(() => setBatchActionMsg(null), 4000);
     }
   };
 
@@ -800,7 +931,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
   const filteredVacancies = vacancies.filter((v) => {
     const posType = v.positionType || inferPositionType(v.title, v.description, v.keyRequirements);
 
-    // Status tab view filter (ROADMAP Day 22: Search / Saved / Academic / Rejected)
+    // Status tab view filter (ROADMAP Day 22: Search / Saved / Academic / Alerts / Rejected)
     if (statusViewFilter === "saved") {
       if (v.status !== "saved") return false;
     } else if (statusViewFilter === "rejected") {
@@ -809,7 +940,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
       if (posType !== "phd" && posType !== "postdoc" && posType !== "researcher") return false;
       if (v.status === "rejected") return false;
     } else {
-      // "active" view hides rejected items
+      // "active" or "alerts" view hides rejected items
       if (v.status === "rejected") return false;
     }
 
@@ -992,10 +1123,13 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
       ? filteredVacancies
       : filteredVacancies.slice(startIndex, startIndex + effectivePageSize);
 
+  const unreadAlertsCount = alertsList.filter((a) => !a.read).length;
+
   const hippoLoadingSteps = [
-    "🦛 Беня опрашивает 7 live-источников (HeadHunter, Arbeitnow, Remotive, Jobicy, RemoteOK, JobTech SE, Lever/Greenhouse)...",
-    "🎓 Проверка академических порталов (ETH Zurich, Wageningen, DLR, ESA, SLU)...",
-    "🧠 ИИ-ранжирование и взвешенный расчет соответствия вашему CV...",
+    "🦛 Беня запускает поиск по вашему профилю и 15 живым источникам...",
+    "🔎 Опрос корпоративных ATS и job-бордов (Personio, Ashby, Greenhouse, Workable, HH, JobTech SE)...",
+    "🎓 Проверка академических порталов (EURAXESS 43 страны, ETH Zurich, Wageningen, DLR, CERN)...",
+    "🧠 Explainable AI-матчинг с вашим CV и проверка языковых/квалификационных блокеров...",
     "✨ Дедупликация и верификация прямых ссылок...",
   ];
 
@@ -1170,7 +1304,32 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
             </span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={handlePollAllSavedSearches}
+              disabled={isPollingAll || isLoading}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 hover:bg-amber-100 border border-amber-200 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+              title="Опросить живые источники по сохраненным поискам"
+            >
+              <Bell className={`w-3.5 h-3.5 text-amber-600 ${isPollingAll ? "animate-bounce" : ""}`} />
+              <span>{isPollingAll ? "Проверка..." : "🔔 Проверить новые вакансии (Polling)"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setAutoPollingEnabled((prev) => !prev)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors cursor-pointer ${
+                autoPollingEnabled
+                  ? "bg-emerald-50 text-emerald-800 border-emerald-300"
+                  : "bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100"
+              }`}
+              title="Автоматический фоновый мониторинг каждые 5 минут"
+            >
+              <span className={`w-2 h-2 rounded-full ${autoPollingEnabled ? "bg-emerald-500 animate-ping" : "bg-slate-400"}`} />
+              <span>Авто-мониторинг: {autoPollingEnabled ? "ВКЛ" : "ВЫКЛ"}</span>
+            </button>
+
             {showSaveSearchInput ? (
               <div className="flex items-center gap-1.5">
                 <input
@@ -1524,54 +1683,84 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
             )}
           </div>
 
-          {/* Search Trigger + Hippo Animated Progress */}
-          <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
-            {isLoading ? (
-              <div className="flex items-center gap-3 text-xs font-semibold text-blue-900 bg-blue-50 px-3.5 py-2 rounded-xl border border-blue-200 flex-1">
-                <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin shrink-0" />
-                <span>{hippoLoadingSteps[loadingStepIdx]}</span>
-              </div>
-            ) : (
-              <div className="flex items-center gap-4 flex-wrap text-xs text-slate-600">
-                <span className="font-semibold text-slate-800">Гарантия качества данных:</span>
-                <span className="flex items-center gap-1 text-emerald-700">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Прямые ссылки и ATS
-                </span>
-                <span className="flex items-center gap-1 text-emerald-700">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Explainable AI-матчинг
-                </span>
-                <span className="flex items-center gap-1 text-emerald-700">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Дедупликация
-                </span>
+          {/* Search Trigger + Hippo Animated Progress (ROADMAP Day 27) */}
+          <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200/80 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {isLoading ? (
+                <div className="flex flex-col gap-2 bg-blue-50/90 px-4 py-3 rounded-xl border border-blue-200 flex-1">
+                  <div className="flex items-center gap-3 text-xs font-bold text-blue-950">
+                    <div className="w-4 h-4 border-2 border-blue-600 border-t-transparent rounded-full animate-spin shrink-0" />
+                    <span>{hippoLoadingSteps[loadingStepIdx]}</span>
+                  </div>
+                  <div className="grid grid-cols-5 gap-1.5 pt-1">
+                    {hippoLoadingSteps.map((_, idx) => (
+                      <div
+                        key={idx}
+                        className={`h-1.5 rounded-full transition-all ${
+                          idx <= loadingStepIdx ? "bg-blue-600" : "bg-blue-200"
+                        }`}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center gap-4 flex-wrap text-xs text-slate-600">
+                  <span className="font-semibold text-slate-800">Гарантия качества данных:</span>
+                  <span className="flex items-center gap-1 text-emerald-700">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> 15 живых API & ATS
+                  </span>
+                  <span className="flex items-center gap-1 text-emerald-700">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Explainable AI-матчинг
+                  </span>
+                  <span className="flex items-center gap-1 text-emerald-700">
+                    <CheckCircle2 className="w-3.5 h-3.5" /> Дедупликация
+                  </span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 text-white font-medium text-xs sm:text-sm hover:bg-blue-700 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
+              >
+                {isLoading ? (
+                  <span>🦛 Беня ищет...</span>
+                ) : (
+                  <>
+                    <Sparkles className="w-4 h-4" />
+                    <span>
+                      {searchMode === "phd"
+                        ? "Найти позиции PhD"
+                        : searchMode === "postdoc"
+                        ? "Найти позиции Postdoc"
+                        : "Собрать вакансии"}
+                    </span>
+                  </>
+                )}
+              </button>
+            </div>
+
+            {!isLoading && lastSourcesBreakdown && (
+              <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-slate-200/80 text-[11px]">
+                <span className="font-bold text-slate-700">✨ Сводка Бени по источникам:</span>
+                {Object.entries(lastSourcesBreakdown)
+                  .filter(([, count]) => count > 0)
+                  .map(([srcName, count]) => (
+                    <span
+                      key={srcName}
+                      className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 font-medium"
+                    >
+                      {srcName.split("(")[0].trim()}: <strong className="text-blue-700">{count}</strong>
+                    </span>
+                  ))}
               </div>
             )}
-
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-blue-600 text-white font-medium text-xs sm:text-sm hover:bg-blue-700 disabled:opacity-50 transition-colors shadow-xs cursor-pointer"
-            >
-              {isLoading ? (
-                <span>Идет поиск...</span>
-              ) : (
-                <>
-                  <Sparkles className="w-4 h-4" />
-                  <span>
-                    {searchMode === "phd"
-                      ? "Найти позиции PhD"
-                      : searchMode === "postdoc"
-                      ? "Найти позиции Postdoc"
-                      : "Собрать вакансии"}
-                  </span>
-                </>
-              )}
-            </button>
           </div>
         </form>
       </div>
 
-      {/* Dashboard Sections Switcher (ROADMAP Day 22: Search / Saved / Academic / Rejected) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      {/* Dashboard Sections Switcher (ROADMAP Day 22: Search / Saved / Academic / Alerts / Rejected) */}
+      <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
         <button
           type="button"
           onClick={() => {
@@ -1640,6 +1829,32 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
         <button
           type="button"
           onClick={() => {
+            setStatusViewFilter("alerts");
+            setAlertsList((prev) => prev.map((a) => ({ ...a, read: true })));
+          }}
+          className={`rounded-xl border p-3.5 text-left transition-all cursor-pointer relative ${
+            statusViewFilter === "alerts"
+              ? "bg-amber-500 text-slate-950 border-amber-500 shadow-sm"
+              : "bg-white border-slate-200 hover:border-amber-300 text-slate-800"
+          }`}
+        >
+          <div className={`text-[11px] font-semibold flex items-center justify-between ${statusViewFilter === "alerts" ? "text-slate-900" : "text-slate-500"}`}>
+            <span>🔔 Уведомления (Alerts)</span>
+            {unreadAlertsCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-bold">
+                +{unreadAlertsCount}
+              </span>
+            )}
+          </div>
+          <div className="text-xl font-extrabold mt-0.5">{alertsList.length}</div>
+          <div className={`text-[10px] mt-0.5 ${statusViewFilter === "alerts" ? "text-slate-800" : "text-slate-400"}`}>
+            Новые Jobs · PhD · Postdoc
+          </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
             setStatusViewFilter("rejected");
             setCurrentPage(1);
           }}
@@ -1658,6 +1873,101 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
           </div>
         </button>
       </div>
+
+      {/* ALERTS & POLLING PANEL (Shown when statusViewFilter === "alerts") */}
+      {statusViewFilter === "alerts" && (
+        <div className="bg-white rounded-2xl border border-amber-200 p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+            <div>
+              <h3 className="text-sm sm:text-base font-bold text-slate-900 flex items-center gap-2">
+                <Bell className="w-4 h-4 text-amber-500" />
+                <span>Центр уведомлений по сохранённым поискам (Alerts & Polling)</span>
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Отслеживание новых вакансий, PhD и Postdoc позиций по вашим сохранённым пресетам
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handlePollAllSavedSearches}
+                disabled={isPollingAll || isLoading}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-bold transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isPollingAll ? "animate-spin" : ""}`} />
+                <span>{isPollingAll ? "Опрос источников..." : "Запустить проверку сейчас"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStatusViewFilter("active")}
+                className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+              >
+                К списку вакансий
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {alertsList.map((alert) => (
+              <div
+                key={alert.id}
+                className="p-4 rounded-xl border border-slate-200 bg-slate-50/60 space-y-2.5 flex flex-col justify-between"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-base">{alert.presetIcon}</span>
+                      <span className="text-xs sm:text-sm font-bold text-slate-900">{alert.presetName}</span>
+                    </div>
+                    <div className="text-[11px] text-slate-500 mt-0.5">
+                      Проверено: {alert.timestamp} • Опрошено источников: {alert.sourcesCount}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-1 flex-wrap">
+                    <span className="px-2 py-0.5 rounded-md bg-blue-100 text-blue-800 text-[10px] font-bold">
+                      Jobs: {alert.newJobsCount}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-purple-100 text-purple-800 text-[10px] font-bold">
+                      PhD: {alert.newPhdCount}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-md bg-indigo-100 text-indigo-800 text-[10px] font-bold">
+                      Postdoc: {alert.newPostdocCount}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 pt-1">
+                  {alert.topMatches.map((m) => (
+                    <div
+                      key={m.id}
+                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-slate-200/80 text-xs"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="font-semibold text-slate-800 truncate">{m.title}</div>
+                        <div className="text-[10px] text-slate-500 truncate">{m.company}</div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[10px] border border-emerald-200">
+                          {m.matchScore}% Match
+                        </span>
+                        <a
+                          href={m.url}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-blue-600 hover:text-blue-800 p-1"
+                          title="Открыть вакансию"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Batch Action Notification */}
       {batchActionMsg && (

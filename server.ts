@@ -2741,13 +2741,36 @@ function generateTailorFallback(
   _jobDescription: string,
   language: string = "en",
   _tone: string = "confident-professional",
-  currentDate: string = new Date().toISOString().split("T")[0]
+  currentDate: string = new Date().toISOString().split("T")[0],
+  applicationMode: string = "industry"
 ) {
   const isRu = language === "ru";
+  const isAcademic = applicationMode === "academic" || /phd|postdoc|doctoral|research|professor|fellow/i.test(jobTitle);
   const name = candidateProfile?.fullName || "Candidate";
   const skillsList =
     candidateProfile?.skills?.join(", ") ||
     "Python, GIS, Remote Sensing, TypeScript, React, PostgreSQL";
+
+  if (isAcademic) {
+    const tailoredResumeMarkdown = isRu
+      ? `# ${name} — Academic Curriculum Vitae (CV)\n**Целевая позиция:** ${jobTitle} | ${company}\nEmail: ${candidateProfile?.email || "researcher@example.com"} | Локация: ${candidateProfile?.location || "Europe"}\n\n---\n\n## 🎓 Научный профиль (Research Summary)\n${candidateProfile?.summary || `Исследователь, специализирующийся на направлении **${jobTitle}** в **${company}**.`}\n\n## 🔬 Методы исследования и технический стек\n- **Ключевые компетенции:** ${skillsList}\n\n## 📚 Образование\n${(candidateProfile?.education || []).map((e: any) => `- **${e.degree}** — ${e.institution} (${e.year || ""})`).join("\n") || "- Профильная магистратура / аспирантура"}\n\n## 🧪 Исследовательский опыт и публикации\n${(candidateProfile?.experience || []).map((ex: any) => `### ${ex.role} | ${ex.company} (${ex.period})\n${(ex.highlights || []).map((h: string) => `- ${h}`).join("\n")}`).join("\n\n")}\n`
+      : `# ${name} — Academic Curriculum Vitae (CV)\n**Target Position:** ${jobTitle} | ${company}\nEmail: ${candidateProfile?.email || "researcher@example.com"} | Location: ${candidateProfile?.location || "Europe"}\n\n---\n\n## 🎓 Research Profile & Interests\n${candidateProfile?.summary || `Dedicated researcher applying for the **${jobTitle}** position at **${company}**.`}\n\n## 🔬 Research Methods & Technical Stack\n- **Core Methods & Tools:** ${skillsList}\n\n## 📚 Education\n${(candidateProfile?.education || []).map((e: any) => `- **${e.degree}** — ${e.institution} (${e.year || ""})`).join("\n") || "- M.Sc. / Ph.D. in relevant scientific discipline"}\n\n## 🧪 Research Experience & Selected Output\n${(candidateProfile?.experience || []).map((ex: any) => `### ${ex.role} | ${ex.company} (${ex.period})\n${(ex.highlights || []).map((h: string) => `- ${h}`).join("\n")}`).join("\n\n")}\n`;
+
+    const coverLetterMarkdown = isRu
+      ? `Уважаемый научный руководитель (PI) и отборочная комиссия **${company}**,\n\nНаправляю свою заявку на академическую позицию **${jobTitle}**. Мои научные интересы и практический опыт в области ${skillsList.slice(0, 80)} напрямую пересекаются с исследовательской программой вашей лаборатории.\n\nВ рамках предыдущих исследований я занимался(ась) построением воспроизводимых пайплайнов анализа данных и подготовкой научных публикаций. Буду рад(а) обсудить концепцию исследования на собеседовании.\n\nС уважением,\n**${name}**`
+      : `Dear Principal Investigator and Selection Committee at **${company}**,\n\nI am writing to submit my application for the **${jobTitle}** position. My academic background and hands-on research experience in ${skillsList.slice(0, 80)} align closely with your laboratory's ongoing projects.\n\nThroughout my research career, I have combined quantitative modeling, reproducible data pipelines, and scientific publishing. I would welcome the opportunity to discuss how my methodological background can contribute to your research group.\n\nSincerely,\n**${name}**`;
+
+    const notesMarkdown = `# 🎓 Research Proposal Outline & Подготовка к академическому интервью (${company})\n**Позиция:** ${jobTitle}\n**Дата:** ${currentDate}\n\n## 1. Концепция исследования (Research Proposal Pitch)\n- **Научная проблема:** Высокоточный мониторинг и моделирование с использованием методов: ${skillsList.slice(0, 70)}.\n- **Методология:** Интеграция мультисенсорных/пространственных данных и алгоритмов машинного обучения.\n- **Ожидаемый вклад:** Публикации в журналах Q1 и открытый научный код.\n\n## 2. Вопросы научному руководителю (Questions for PI)\n1. Какие ключевые наборы данных и вычислительная инфраструктура уже доступны в проекте?\n2. Планируются ли совместные публикации с внешними консорциумами (Horizon Europe / ESA)?\n3. Каковы ожидания по преподавательской нагрузке и участию в конференциях в первый год?`;
+
+    return {
+      tailoredResumeMarkdown,
+      coverLetterMarkdown,
+      notesMarkdown,
+      atsKeywords: candidateProfile?.skills?.slice(0, 8) || ["Remote Sensing", "GIS", "Python", "Research"],
+      customizationSummary: `Сформирован академический пакет (Academic CV + Motivation Statement для PI + Research Proposal Outline) под позицию ${jobTitle} в ${company}.`,
+      suggestedDeadline: new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0],
+    };
+  }
 
   const tailoredResumeMarkdown = isRu
     ? `# ${name}\n**${jobTitle}**\nEmail: ${candidateProfile?.email || "candidate@example.com"} | Локация: ${candidateProfile?.location || "Remote"}\n\n---\n\n## 🎯 Профессиональное резюме\nКвалифицированный специалист, ориентированный на позицию **${jobTitle}** в **${company}**.\n\n## 🛠 Ключевые компетенции\n- **Стек:** ${skillsList}\n`
@@ -2911,12 +2934,17 @@ app.post("/api/tailor", async (req, res) => {
       jobUrl,
       language = "en",
       tone = "confident-professional",
+      applicationMode = "industry",
     } = req.body;
 
     const currentDate = new Date().toISOString().split("T")[0];
+    const isAcademic =
+      applicationMode === "academic" ||
+      /phd|postdoc|doctoral|researcher|fellowship|professor/i.test(jobTitle || "");
 
     const prompt = `You are a world-class executive & academic career coach specializing in international hiring (tech, GIS/Earth Observation, and PhD/Postdoc applications).
 Current Date: ${currentDate}
+APPLICATION TRACK: ${isAcademic ? "ACADEMIC (PhD / Postdoc / Research Fellowship)" : "INDUSTRY (Corporate / Tech / R&D)"}
 
 TARGET VACANCY:
 Title: ${jobTitle}
@@ -2932,9 +2960,15 @@ OUTPUT LANGUAGE: ${language === "ru" ? "Russian (Русский)" : "English (In
 DESIRED TONE: ${tone}
 
 YOUR TASKS:
-1. Tailor the CV/Resume in clean Markdown.
-2. Generate a customized Cover Letter / Motivation Statement in Markdown.
-3. Generate strategic Notes & Interview Prep in Markdown.
+${
+  isAcademic
+    ? `1. tailoredResumeMarkdown: Generate a structured Academic CV in Markdown (Education & Thesis first, Research Interests, Publications & Scientific Output, Methodological & Technical Stack [e.g. Python, GIS, Remote Sensing, SAR, LiDAR], Research Experience).
+2. coverLetterMarkdown: Generate an Academic Motivation Statement addressed to the Principal Investigator (PI) and Selection Committee at ${company}, explaining research alignment, methodological readiness, and motivation for this PhD/Postdoc project.
+3. notesMarkdown: Generate a 1-page Research Proposal Outline (Hypothesis, Methodology, Datasets/Sensors, Expected Publications) + 5 insightful questions to ask the Supervisor (PI) during the academic interview.`
+    : `1. tailoredResumeMarkdown: Tailor the CV/Resume in clean ATS-friendly Markdown emphasizing measurable impact and matching skills.
+2. coverLetterMarkdown: Generate a customized, high-conversion Cover Letter in Markdown.
+3. notesMarkdown: Generate strategic Notes, Technical Interview Prep, and Application Checklist in Markdown.`
+}
 
 Return JSON adhering to schema.`;
 
@@ -2986,7 +3020,8 @@ Return JSON adhering to schema.`;
         jobDescription,
         language,
         tone,
-        currentDate
+        currentDate,
+        applicationMode
       );
       return res.json({
         success: true,

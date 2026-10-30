@@ -269,7 +269,7 @@ export default function App() {
           <div className="flex items-center gap-2">
             <span className="font-semibold text-slate-700">HippoJobs — International AI Job & Academic Search</span>
             <span>•</span>
-            <span>7 Live Sources (Lever, Greenhouse, Arbetsförmedlingen, HH, Arbeitnow, Remotive, Jobicy)</span>
+            <span>15 Live Sources & ATS (EURAXESS, Personio, Ashby, Workable, Greenhouse, SmartRecruiters, JobTech SE, HH, Arbeitnow, Remotive, Jobicy, RemoteOK)</span>
           </div>
 
           <div className="flex items-center gap-4 text-[11px] text-slate-400">

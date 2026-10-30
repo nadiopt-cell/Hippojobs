@@ -56,8 +56,32 @@ export interface SavedSearchPreset {
   languageFilter?: string;
   educationFilter?: string;
   lastCount?: number;
+  lastCheckedAt?: string;
   createdAt: string;
 }
+
+export interface AlertNotificationItem {
+  id: string;
+  presetId: string;
+  presetName: string;
+  presetIcon: string;
+  timestamp: string;
+  totalFound: number;
+  newJobsCount: number;
+  newPhdCount: number;
+  newPostdocCount: number;
+  sourcesCount: number;
+  topMatches: {
+    id: string;
+    title: string;
+    company: string;
+    url: string;
+    matchScore: number;
+    positionType?: PositionType;
+  }[];
+  read: boolean;
+}
+
 
 export interface Vacancy {
   id: string;
@@ -137,6 +161,7 @@ export interface TailoredPackage {
   atsKeywords: string[];
   customizationSummary: string;
   suggestedDeadline: string;
+  applicationMode?: "industry" | "academic";
 }
 
 export interface JobTrackerItem {

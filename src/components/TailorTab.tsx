@@ -71,6 +71,12 @@ export const TailorTab: React.FC<TailorTabProps> = ({
 
   const [language, setLanguage] = useState<"en" | "ru">("en");
   const [tone, setTone] = useState("confident-professional");
+  const [applicationMode, setApplicationMode] = useState<"industry" | "academic">(() => {
+    const pos = selectedVacancy?.positionType;
+    if (pos === "phd" || pos === "postdoc" || pos === "researcher") return "academic";
+    if (/phd|postdoc|doctoral|research|fellow/i.test(selectedVacancy?.title || "")) return "academic";
+    return "industry";
+  });
 
   // Output states
   const [isGenerating, setIsGenerating] = useState(false);
@@ -80,7 +86,7 @@ export const TailorTab: React.FC<TailorTabProps> = ({
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [copiedState, setCopiedState] = useState<string | null>(null);
 
-    // Editable output state
+  // Editable output state
   const [editableResume, setEditableResume] = useState("");
   const [editableCoverLetter, setEditableCoverLetter] = useState("");
   const [editableNotes, setEditableNotes] = useState("");
@@ -91,8 +97,16 @@ export const TailorTab: React.FC<TailorTabProps> = ({
     setTargetCompany(v.company);
     setTargetJobUrl(validUrl);
     setTargetDeadline(v.deadline || "2026-09-15");
+    const isAcad =
+      v.positionType === "phd" ||
+      v.positionType === "postdoc" ||
+      v.positionType === "researcher" ||
+      /phd|postdoc|doctoral|research/i.test(v.title);
+    setApplicationMode(isAcad ? "academic" : "industry");
     setTargetJobDescription(
-      `${v.description}\n\nKey Requirements:\n- ${v.keyRequirements.join("\n- ")}\n\nLanguage: ${v.languageRequirements}\nLocation: ${v.location}`
+      `${v.description}\n\nKey Requirements:\n- ${v.keyRequirements.join("\n- ")}\n\nLanguage: ${v.languageRequirements}\nLocation: ${v.location}${
+        v.academicDetails?.researchTopic ? `\nResearch Topic: ${v.academicDetails.researchTopic}` : ""
+      }${v.academicDetails?.funding ? `\nFunding: ${v.academicDetails.funding}` : ""}`
     );
   };
 
@@ -118,6 +132,7 @@ export const TailorTab: React.FC<TailorTabProps> = ({
           jobUrl: targetJobUrl,
           language,
           tone,
+          applicationMode,
         }),
       });
 
@@ -142,6 +157,7 @@ export const TailorTab: React.FC<TailorTabProps> = ({
           atsKeywords: res.data.atsKeywords || [],
           customizationSummary: res.data.customizationSummary || "",
           suggestedDeadline: res.data.suggestedDeadline || targetDeadline,
+          applicationMode,
         };
 
         setTailoredData(newPkg);
@@ -234,12 +250,37 @@ export const TailorTab: React.FC<TailorTabProps> = ({
           )}
 
           <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
                 <FileText className="w-4 h-4 text-blue-600" />
                 <span>Целевая вакансия и параметры</span>
               </h3>
-              
+            </div>
+
+            {/* Industry vs Academic Track Switcher */}
+            <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-xl border border-slate-200">
+              <button
+                type="button"
+                onClick={() => setApplicationMode("industry")}
+                className={`px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  applicationMode === "industry"
+                    ? "bg-white text-blue-700 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                💼 Индустрия (ATS CV + Cover Letter)
+              </button>
+              <button
+                type="button"
+                onClick={() => setApplicationMode("academic")}
+                className={`px-3 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  applicationMode === "academic"
+                    ? "bg-purple-700 text-white shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                🎓 Академия (PhD/Postdoc CV + Proposal)
+              </button>
             </div>
 
             <div>
@@ -437,7 +478,11 @@ export const TailorTab: React.FC<TailorTabProps> = ({
                     }`}
                   >
                     <FileText className="w-3.5 h-3.5" />
-                    <span>Резюме ({tailoredData.resumeFileName})</span>
+                    <span>
+                      {applicationMode === "academic"
+                        ? `Academic CV (${tailoredData.resumeFileName})`
+                        : `Резюме (${tailoredData.resumeFileName})`}
+                    </span>
                   </button>
 
                   <button
@@ -449,7 +494,11 @@ export const TailorTab: React.FC<TailorTabProps> = ({
                     }`}
                   >
                     <Mail className="w-3.5 h-3.5" />
-                    <span>Cover Letter ({tailoredData.coverLetterFileName})</span>
+                    <span>
+                      {applicationMode === "academic"
+                        ? `Motivation Statement для PI`
+                        : `Cover Letter (${tailoredData.coverLetterFileName})`}
+                    </span>
                   </button>
 
                   <button
@@ -461,7 +510,11 @@ export const TailorTab: React.FC<TailorTabProps> = ({
                     }`}
                   >
                     <FileCode className="w-3.5 h-3.5" />
-                    <span>Заметки ({tailoredData.notesFileName})</span>
+                    <span>
+                      {applicationMode === "academic"
+                        ? `Research Proposal & Вопросы PI`
+                        : `Заметки (${tailoredData.notesFileName})`}
+                    </span>
                   </button>
 
                   <button
