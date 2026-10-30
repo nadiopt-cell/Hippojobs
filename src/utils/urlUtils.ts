@@ -3,9 +3,9 @@
  * official company career portals, and precise search URLs across all job services.
  */
 
-// Known official career boards for top IT, Space, Geospatial, Earth Observation & Tech employers
-const KNOWN_COMPANY_CAREERS: Record<string, string> = {
-  // Earth Observation, Space, Geospatial, Remote Sensing
+// Known official career boards for top IT, Space, Geospatial, Earth Observation, Academic & Tech employers
+export const KNOWN_COMPANY_CAREERS: Record<string, string> = {
+  // Earth Observation, Space, Geospatial, Remote Sensing, Forestry
   liveeo: "https://www.welcometothejungle.com/en/companies/liveeo",
   "live-eo": "https://www.welcometothejungle.com/en/companies/liveeo",
   up42: "https://jobs.lever.co/up42",
@@ -69,12 +69,39 @@ const KNOWN_COMPANY_CAREERS: Record<string, string> = {
   capgemini: "https://www.capgemini.com/careers/",
   siemens: "https://www.siemens.com/global/en/company/jobs.html",
 
+  // Leading Universities & Research Institutes (PhD / Postdoc / Academic Mode)
+  "eth zurich": "https://jobs.ethz.ch/",
+  ethz: "https://jobs.ethz.ch/",
+  "tu munich": "https://portal.mytum.de/jobs/",
+  "technical university of munich": "https://portal.mytum.de/jobs/",
+  tum: "https://portal.mytum.de/jobs/",
+  wageningen: "https://www.wur.nl/en/vacancy.htm",
+  "wageningen university": "https://www.wur.nl/en/vacancy.htm",
+  "helsinki university": "https://www.helsinki.fi/en/about-us/careers/open-positions",
+  "university of helsinki": "https://www.helsinki.fi/en/about-us/careers/open-positions",
+  "lund university": "https://www.lunduniversity.lu.se/vacancies",
+  slu: "https://www.slu.se/en/about-slu/work-at-slu/jobs-vacancies/",
+  "swedish university of agricultural sciences": "https://www.slu.se/en/about-slu/work-at-slu/jobs-vacancies/",
+  "university of copenhagen": "https://employment.ku.dk/",
+  "max planck": "https://www.mpg.de/jobboard",
+  "max planck institute": "https://www.mpg.de/jobboard",
+  fraunhofer: "https://jobs.fraunhofer.de/",
+  "helmholtz": "https://www.helmholtz.de/en/jobs-talent/",
+  "ufz": "https://www.ufz.de/index.php?en=36295",
+  "gfz": "https://www.gfz-potsdam.de/en/career/job-offers",
+  "iiasa": "https://iiasa.ac.at/employment",
+  "efi": "https://efi.int/careers",
+  "european forest institute": "https://efi.int/careers",
+  "cifor": "https://www.cifor-icraf.org/about/work-with-us/",
+  "fao": "https://jobs.fao.org/",
+  "euraxess": "https://euraxess.ec.europa.eu/jobs/search",
+
   // Specialized Job Boards & Space Networks
   "space careers": "https://space-careers.com",
   "space crew": "https://spacecrew.com",
-  "gisjobs": "https://www.gisjobs.com",
-  "wellfound": "https://wellfound.com/jobs",
-  "himalayas": "https://himalayas.app/jobs",
+  gisjobs: "https://www.gisjobs.com",
+  wellfound: "https://wellfound.com/jobs",
+  himalayas: "https://himalayas.app/jobs",
   "we work remotely": "https://weworkremotely.com",
 
   // German / Berlin Tech Hub
@@ -144,7 +171,6 @@ export function sanitizeVacancyUrl(
 ): string {
   const cleanTitle = (title || "Software Engineer").trim();
   const cleanCompany = (company || "").trim();
-  const lowerCompany = cleanCompany.toLowerCase();
   const query = encodeURIComponent(`${cleanTitle} ${cleanCompany}`.trim());
   const titleQuery = encodeURIComponent(cleanTitle);
   const lowerSource = (source || "").toLowerCase();
@@ -153,21 +179,18 @@ export function sanitizeVacancyUrl(
   if (url && typeof url === "string" && url.trim().length > 0 && !url.includes("example.com")) {
     let directUrl = url.trim();
 
-    // Ensure valid protocol
     if (!directUrl.startsWith("http://") && !directUrl.startsWith("https://")) {
       directUrl = `https://${directUrl}`;
     }
 
-    // Fix legacy broken Personio subdomains or invalid subpaths for LiveEO
     if (
-      directUrl.includes("live-eo.jobs.personio.de") ||
-      directUrl.includes("liveeo.jobs.personio.de") ||
-      directUrl.includes("welcometothejungle.com/en/companies/liveeo/jobs")
+      (directUrl.includes("live-eo.jobs.personio.de") ||
+        directUrl.includes("liveeo.jobs.personio.de")) &&
+      !directUrl.includes("liveeo-gmbh.jobs.personio.de/job/")
     ) {
       return "https://www.welcometothejungle.com/en/companies/liveeo";
     }
 
-    // Return the exact direct vacancy URL without transforming it into a search form!
     return directUrl;
   }
 
@@ -181,8 +204,11 @@ export function sanitizeVacancyUrl(
   if (lowerSource.includes("hh.ru") || lowerSource.includes("россия") || lowerSource.includes("headhunter")) {
     return `https://hh.ru/search/vacancy?text=${query}&search_field=name&search_field=company_name&order_by=relevance`;
   }
-  if (lowerSource.includes("habr") || lowerSource.includes("хабр")) {
-    return `https://career.habr.com/vacancies?q=${titleQuery}`;
+  if (lowerSource.includes("arbetsformedlingen") || lowerSource.includes("jobtech") || lowerSource.includes("sweden")) {
+    return `https://arbetsformedlingen.se/platsbanken/annonser?q=${titleQuery}`;
+  }
+  if (lowerSource.includes("euraxess") || lowerSource.includes("academic") || lowerSource.includes("phd")) {
+    return `https://euraxess.ec.europa.eu/jobs/search?keywords=${titleQuery}`;
   }
   if (lowerSource.includes("arbeitnow")) {
     return `https://www.arbeitnow.com/jobs?search=${titleQuery}`;
@@ -193,22 +219,18 @@ export function sanitizeVacancyUrl(
   if (lowerSource.includes("jobicy")) {
     return `https://jobicy.com/jobs?search=${titleQuery}`;
   }
-  if (lowerSource.includes("linkedin")) {
-    return `https://www.linkedin.com/jobs/search/?keywords=${query}`;
-  }
   if (lowerSource.includes("remoteok")) {
     return `https://remoteok.com/remote-jobs?search=${titleQuery}`;
   }
-  if (lowerSource.includes("relocate")) {
-    return `https://relocate.me/search?query=${titleQuery}`;
+  if (lowerSource.includes("himalayas")) {
+    return `https://himalayas.app/jobs?q=${titleQuery}`;
   }
-  return `https://www.linkedin.com/jobs/search/?keywords=${query}`;
+  if (lowerSource.includes("muse")) {
+    return `https://www.themuse.com/search/keyword/${titleQuery}`;
+  }
+  return `https://www.google.com/search?q=${query}`;
 }
 
-/**
- * Generates a targeted Google Search query designed to find the exact direct vacancy page.
- * For example: site:hh.kz/vacancy "Frontend Developer" "Kaspi"
- */
 export function getExactVacancyGoogleUrl(
   title: string = "",
   company: string = "",
@@ -223,10 +245,20 @@ export function getExactVacancyGoogleUrl(
     siteFilter = "site:hh.kz/vacancy";
   } else if (lowerSource.includes("hh.ru") || lowerSource.includes("россия") || lowerSource.includes("headhunter")) {
     siteFilter = "site:hh.ru/vacancy";
-  } else if (lowerSource.includes("linkedin")) {
-    siteFilter = "site:linkedin.com/jobs/view";
-  } else if (lowerSource.includes("habr") || lowerSource.includes("хабр")) {
-    siteFilter = "site:career.habr.com/vacancies";
+  } else if (lowerSource.includes("greenhouse")) {
+    siteFilter = "site:greenhouse.io";
+  } else if (lowerSource.includes("lever")) {
+    siteFilter = "site:jobs.lever.co";
+  } else if (lowerSource.includes("ashby")) {
+    siteFilter = "site:jobs.ashbyhq.com";
+  } else if (lowerSource.includes("personio")) {
+    siteFilter = "site:jobs.personio.de";
+  } else if (lowerSource.includes("workable")) {
+    siteFilter = "site:apply.workable.com";
+  } else if (lowerSource.includes("smartrecruiters")) {
+    siteFilter = "site:jobs.smartrecruiters.com";
+  } else if (lowerSource.includes("euraxess")) {
+    siteFilter = "site:euraxess.ec.europa.eu";
   } else if (lowerSource.includes("arbeitnow")) {
     siteFilter = "site:arbeitnow.com";
   } else if (lowerSource.includes("remotive")) {
@@ -235,8 +267,6 @@ export function getExactVacancyGoogleUrl(
     siteFilter = "site:jobicy.com";
   } else if (lowerSource.includes("remoteok")) {
     siteFilter = "site:remoteok.com";
-  } else if (lowerSource.includes("relocate")) {
-    siteFilter = "site:relocate.me";
   }
 
   const query = `${siteFilter} ${cleanTitle} ${cleanCompany} вакансия job`.trim();
@@ -260,6 +290,42 @@ export function getSourceLabel(source: string = "", url: string = ""): string {
   if (lowerUrl.includes("hh.ru") || lowerSource.includes("hh.ru")) {
     return "Открыть на hh.ru (Прямая ссылка)";
   }
+  if (lowerSource.includes("greenhouse") || lowerUrl.includes("greenhouse.io")) {
+    return "Открыть в Greenhouse ATS";
+  }
+  if (lowerSource.includes("lever") || lowerUrl.includes("lever.co")) {
+    return "Открыть в Lever ATS";
+  }
+  if (lowerSource.includes("ashby") || lowerUrl.includes("ashbyhq.com")) {
+    return "Открыть в Ashby ATS";
+  }
+  if (lowerSource.includes("personio") || lowerUrl.includes("personio.de")) {
+    return "Открыть в Personio ATS";
+  }
+  if (lowerSource.includes("workable") || lowerUrl.includes("workable.com")) {
+    return "Открыть в Workable ATS";
+  }
+  if (lowerSource.includes("smartrecruiters") || lowerUrl.includes("smartrecruiters.com")) {
+    return "Открыть в SmartRecruiters ATS";
+  }
+  if (lowerSource.includes("recruitee") || lowerUrl.includes("recruitee.com")) {
+    return "Открыть в Recruitee ATS";
+  }
+  if (lowerSource.includes("arbetsformedlingen") || lowerSource.includes("jobtech") || lowerUrl.includes("arbetsformedlingen.se")) {
+    return "Открыть Platsbanken SE (Gov API)";
+  }
+  if (lowerSource.includes("euraxess") || lowerUrl.includes("euraxess")) {
+    return "Открыть на EURAXESS (EU Research)";
+  }
+  if (lowerSource.includes("himalayas") || lowerUrl.includes("himalayas.app")) {
+    return "Открыть на Himalayas (Прямая ссылка)";
+  }
+  if (lowerSource.includes("muse") || lowerUrl.includes("themuse.com")) {
+    return "Открыть на The Muse (Прямая ссылка)";
+  }
+  if (lowerSource.includes("usajobs") || lowerUrl.includes("usajobs.gov")) {
+    return "Открыть на USAJobs (US Gov)";
+  }
   if (lowerSource.includes("arbeitnow") || lowerUrl.includes("arbeitnow.com")) {
     return "Открыть на Arbeitnow (Прямая ссылка)";
   }
@@ -269,29 +335,14 @@ export function getSourceLabel(source: string = "", url: string = ""): string {
   if (lowerSource.includes("jobicy") || lowerUrl.includes("jobicy.com")) {
     return "Открыть на Jobicy (Прямая ссылка)";
   }
+  if (lowerSource.includes("remoteok") || lowerUrl.includes("remoteok.com")) {
+    return "Открыть на RemoteOK (Прямая ссылка)";
+  }
   if (lowerUrl.includes("welcometothejungle.com")) {
     return "Открыть на Welcome to the Jungle";
   }
-  if (lowerUrl.includes("lever.co") || lowerUrl.includes("greenhouse.io") || lowerUrl.includes("workable.com") || lowerUrl.includes("ashbyhq.com")) {
-    return "Открыть форму отклика (ATS Direct)";
-  }
   if (lowerSource.includes("careers") || lowerSource.includes("portal") || lowerUrl.includes("/careers") || lowerUrl.includes("/jobs")) {
     return "Официальный карьерный портал";
-  }
-  if (lowerSource.includes("linkedin") || lowerUrl.includes("linkedin.com")) {
-    return "Открыть в LinkedIn";
-  }
-  if (lowerSource.includes("habr") || lowerUrl.includes("habr.com")) {
-    return "Открыть на Хабр Карьере";
-  }
-  if (lowerSource.includes("remoteok") || lowerUrl.includes("remoteok.com")) {
-    return "Открыть на RemoteOK";
-  }
-  if (lowerSource.includes("relocate") || lowerUrl.includes("relocate.me")) {
-    return "Открыть на Relocate.me";
-  }
-  if (lowerSource.includes("wellfound") || lowerUrl.includes("wellfound.com")) {
-    return "Открыть на Wellfound";
   }
   return "Перейти к вакансии (Прямая ссылка)";
 }

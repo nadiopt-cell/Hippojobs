@@ -1,8 +1,6 @@
 {
-  "name": "HippoJobs",
-  "description": "AI-powered global job search, resume and cover letter tailoring, application deadline tracker, and document archive.",
+  "name": "Hippojobs",
+  "description": "Платформа для поиска работы и отклика на вакансии",
   "requestFramePermissions": [],
-  "majorCapabilities": [
-    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
-  ]
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

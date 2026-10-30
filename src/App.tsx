@@ -14,24 +14,33 @@ export default function App() {
 
   // Google Drive / Firebase auth temporarily disabled
   const user: { email?: string } | null = null;
-  const accessToken: string | null = null;
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-    const handleGoogleLogin = async () => {
-    alert("Авторизация через Google временно отключена. Будет настроена позже.");
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
   };
-
-  
 
   // Load from localStorage or defaults
   const [activeTab, setActiveTab] = useState<ActiveTab>("search");
   const [vacancies, setVacancies] = useState<Vacancy[]>(() => {
     const saved = localStorage.getItem("gjob_vacancies");
-    return saved ? JSON.parse(saved) : INITIAL_VACANCIES;
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0 && parsed.some((v: Vacancy) => v.positionType === "phd" || v.positionType === "postdoc")) {
+          return parsed;
+        }
+      } catch {
+        // fallback to INITIAL_VACANCIES
+      }
+    }
+    return INITIAL_VACANCIES;
   });
 
   const [candidateProfile, setCandidateProfile] = useState<CandidateProfile>(() => {
     const saved = localStorage.getItem("gjob_profile");
-    return saved ? JSON.parse(saved) : DEMO_PROFILES["fullstack-engineer"];
+    return saved ? JSON.parse(saved) : DEMO_PROFILES["eo-forestry-gis"];
   });
 
   const [savedPackages, setSavedPackages] = useState<TailoredPackage[]>(() => {
@@ -130,7 +139,7 @@ export default function App() {
   const handleAddToTracker = (vacancy: Vacancy) => {
     const exists = trackerItems.some((t) => t.title === vacancy.title && t.company === vacancy.company);
     if (exists) {
-      alert(`Вакансия ${vacancy.title} (${vacancy.company}) уже в трекере.`);
+      showToast(`Вакансия «${vacancy.title}» (${vacancy.company}) уже находится в трекере.`);
       setActiveTab("deadlines");
       return;
     }
@@ -149,6 +158,7 @@ export default function App() {
     };
 
     setTrackerItems([newItem, ...trackerItems]);
+    showToast(`Добавлено в трекер: ${vacancy.title}`);
     setActiveTab("deadlines");
   };
 
@@ -157,6 +167,7 @@ export default function App() {
       const filtered = prev.filter((p) => p.id !== pkg.id);
       return [pkg, ...filtered];
     });
+    showToast(`Пакет документов для ${pkg.company} сохранен в архив.`);
   };
 
   const handleAddToTrackerWithPackage = (
@@ -184,16 +195,13 @@ export default function App() {
   };
 
   const handleDeletePackage = (id: string) => {
-    if (confirm("Удалить этот пакет документов?")) {
-      setSavedPackages((prev) => prev.filter((p) => p.id !== id));
-    }
+    setSavedPackages((prev) => prev.filter((p) => p.id !== id));
+    showToast("Пакет документов удален из архива.");
   };
 
-  const handleOpenPackageFromTracker = (packageId: string) => {
+  const handleOpenPackageFromTracker = (_packageId: string) => {
     setActiveTab("archive");
   };
-
-  
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col font-sans antialiased selection:bg-blue-100 selection:text-blue-900">
@@ -204,13 +212,13 @@ export default function App() {
         savedPackagesCount={savedPackages.length}
         deadlinesCount={trackerItems.filter((i) => i.status === "to_apply").length}
         candidateName={candidateProfile.fullName}
-        user={user}
-
-        onLogin={() => {}}
-        onLogout={() => {}}
-        isLoggingIn={false}
-
       />
+
+      {toastMessage && (
+        <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg border border-slate-700">
+          {toastMessage}
+        </div>
+      )}
 
       {/* Main Content Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
@@ -232,7 +240,6 @@ export default function App() {
             candidateProfile={candidateProfile}
             onSavePackage={handleSavePackage}
             onAddToTrackerWithPackage={handleAddToTrackerWithPackage}
-
           />
         )}
 
@@ -250,7 +257,6 @@ export default function App() {
             vacancies={vacancies}
             candidateName={candidateProfile.fullName}
             onDeletePackage={handleDeletePackage}
-
           />
         )}
 
@@ -261,15 +267,15 @@ export default function App() {
       <footer className="border-t border-slate-200 bg-white py-6 text-xs text-slate-500">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <span className="font-semibold text-slate-700">Global AI Job Search Assistant</span>
+            <span className="font-semibold text-slate-700">HippoJobs — International AI Job & Academic Search</span>
             <span>•</span>
-            <span>Поддержка Docker и облачного развертывания</span>
+            <span>7 Live Sources (Lever, Greenhouse, Arbetsförmedlingen, HH, Arbeitnow, Remotive, Jobicy)</span>
           </div>
 
           <div className="flex items-center gap-4 text-[11px] text-slate-400">
             <span>Стандарт нейминга: Latin YYYY-MM-DD</span>
             <span>•</span>
-            <span>Без просрочек / Без местных языков / Без постдоков</span>
+            <span>Jobs · PhD · Postdoc · Explainable AI Matching</span>
           </div>
         </div>
       </footer>

@@ -1,4 +1,65 @@
-﻿export interface Vacancy {
+export type PositionType = "job" | "phd" | "postdoc" | "researcher" | "internship";
+
+export type SearchMode = "jobs" | "phd" | "postdoc" | "academic_all";
+
+export interface AcademicDetails {
+  researchField?: string;
+  university?: string;
+  supervisor?: string;
+  funding?: string;
+  contractDuration?: string;
+  requiredDegree?: string;
+  researchTopic?: string;
+}
+
+export interface MatchStrength {
+  icon: string;
+  label: string;
+  level: "excellent" | "good" | "meets";
+  detail?: string;
+}
+
+export interface MatchWarning {
+  icon: string;
+  label: string;
+  severity: "warning" | "blocker";
+  detail?: string;
+}
+
+export interface MatchAnalysis {
+  overallScore: number;
+  weightedScores: {
+    skills: number;
+    domain: number;
+    experience: number;
+    locationFormat: number;
+    language: number;
+    education: number;
+  };
+  strengths: MatchStrength[];
+  warnings: MatchWarning[];
+}
+
+export interface SavedSearchPreset {
+  id: string;
+  name: string;
+  icon: string;
+  searchMode: SearchMode;
+  role: string;
+  locations: string;
+  experienceLevel: string;
+  workFormat: "all" | "remote" | "onsite" | "hybrid";
+  keywords: string;
+  includeKeywords?: string;
+  excludeKeywords?: string;
+  regionFilter?: string;
+  languageFilter?: string;
+  educationFilter?: string;
+  lastCount?: number;
+  createdAt: string;
+}
+
+export interface Vacancy {
   id: string;
   title: string;
   titleRu?: string;
@@ -12,6 +73,7 @@
   hasRelocation?: boolean;
   region?: "worldwide" | "europe" | "north_america" | "cis" | "asia" | "latam" | "other";
   url: string;
+  urlIsPlaceholder?: boolean;
   deadline: string;
   languageRequirements: string;
   languageRequirementsRu?: string;
@@ -24,6 +86,9 @@
   keyRequirementsRu?: string[];
   matchScore: number;
   matchReason: string;
+  matchAnalysis?: MatchAnalysis;
+  positionType?: PositionType;
+  academicDetails?: AcademicDetails;
   source: string;
   description: string;
   descriptionRu?: string;
@@ -93,6 +158,3 @@ export interface StrictFilters {
   excludeLocalLanguage: boolean;
   excludePostdoc: boolean;
 }
-
-
-
