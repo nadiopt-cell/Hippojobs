@@ -1,0 +1,85 @@
+﻿# AI Agent Instructions & Architecture Guidelines
+
+## Project Overview
+
+**HippoJobs** — full-stack SPA (React + TypeScript + Vite + Express) для международного поиска
+работы: агрегация вакансий из живых API, ИИ-адаптация резюме и сопроводительных писем,
+трекинг откликов и архив документов.
+
+---
+
+## Core Rules for Subsequent Agent Turns
+
+### 1. Port & Host Constraints
+- Приложение ДОЛЖНО слушать порт `3000` и хост `0.0.0.0` в `server.ts`.
+- Никогда не менять порт с `3000`.
+
+### 2. Full-Stack Architecture
+- Все API-маршруты живут в `server.ts` под `/api/*`.
+- Все вызовы Gemini SDK ОБЯЗАНЫ выполняться на сервере через `@google/genai`.
+- Секрет `process.env.GEMINI_API_KEY` доступен только серверу.
+
+### 3. Vacancy Data Integrity (критично)
+- **НИКОГДА** не генерировать фейковые вакансии, несуществующие URL или mock-эндпоинты.
+- Использовать только проверенные карьерные порталы (Lever, Greenhouse, Workable, Ashby,
+  Welcome to the Jungle, официальные домены компаний).
+- `src/utils/urlUtils.ts` и `server.ts` (`verifyAndCleanUrl`) должны оставаться
+  устойчивыми: при сомнении — Google-поиск по точной вакансии, а не выдуманный путь.
+- Если живые источники вернули 0 результатов — честно вернуть пустой массив,
+  а не подставлять демо-данные.
+
+### 4. Styling & UI
+- Tailwind CSS v4 подключён через `@tailwindcss/vite` и `@import "tailwindcss";` в `src/index.css`.
+- Иконки — строго из `lucide-react`.
+- Анимации — через `motion/react`.
+
+### 5. Google Drive / Auth — ВРЕМЕННО ОТКЛЮЧЕНО
+- Интеграция Google Drive и Firebase Auth удалена из проекта и будет настроена позже.
+- Не добавлять обратно `firebase`, `src/services/googleAuth.ts`, `src/services/googleDrive.ts`,
+  `src/components/GoogleDriveModal.tsx` без явного запроса.
+
+### 6. Build & Verification Workflow
+- `npm run lint` (`tsc --noEmit`) — должно быть 0 ошибок TypeScript.
+- `npm run build` — Vite-клиент и esbuild-сервер должны собираться без ошибок.
+
+---
+
+## Key Files Reference
+
+| Файл | Назначение |
+|---|---|
+| `server.ts` | Express-сервер, Gemini 3.7 Flash, `/api/*`, живые фетчеры вакансий |
+| `src/types.ts` | Центральные модели (Vacancy, CandidateProfile, TailoredPackage, JobTrackerItem) |
+| `src/components/JobSearchTab.tsx` | Поиск вакансий, фильтры, доменные пресеты |
+| `src/components/VacancyDetailModal.tsx` | Карточка вакансии, перевод, копирование |
+| `src/components/TailorTab.tsx` | Адаптация резюме и Cover Letter |
+| `src/components/DeadlinesTab.tsx` | Канбан-трекер и дедлайны |
+| `src/components/DocumentArchiveTab.tsx` | Архив документов и экспорт |
+| `src/utils/urlUtils.ts` | Санитизация URL, белый список карьерных порталов |
+| `src/utils/relevanceEngine.ts` | Движок релевантности и ранжирования |
+
+---
+
+## Live Vacancy Sources
+
+Параллельно опрашиваются (`Promise.allSettled` в `POST /api/vacancies/search`):
+
+1. **HeadHunter** — `https://api.hh.ru/vacancies`
+2. **Arbeitnow** — `https://www.arbeitnow.com/api/job-board-api`
+3. **Remotive** — `https://remotive.com/api/remote-jobs`
+4. **Jobicy** — `https://jobicy.com/api/v2/remote-jobs`
+
+Плюс Gemini-агрегатор для специализированных доменов (Earth Observation, GIS, Fintech,
+AI/ML, DevOps).
+
+---
+
+## Environment
+
+```env
+GEMINI_API_KEY="..."   # обязателен, только сервер
+PORT=3000              # опционально
+NODE_ENV=development   # development | production
+```
+
+Секреты (`.env`, `token.txt`) исключены через `.gitignore`.

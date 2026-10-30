@@ -1,0 +1,11 @@
+{
+  "version": "1.0",
+  "date": "2026-08-18",
+  "strictExclusions": {
+    "excludeExpiredDeadlines": true,
+    "excludeMandatoryLocalLanguage": true,
+    "excludePostdocPositions": true
+  },
+  "allowedLanguages": ["English", "Russian"],
+  "targetMarkets": ["Worldwide Remote", "EU Tech Hubs", "USA Remote", "UK Remote"]
+}

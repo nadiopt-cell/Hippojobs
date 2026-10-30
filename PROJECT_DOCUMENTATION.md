@@ -1,0 +1,279 @@
+﻿# HippoJobs — техническая документация
+
+> Актуально на 2026-10-30. Версия 0.1.0.
+
+Полное описание архитектуры, модулей и API сервиса **HippoJobs** — AI-ассистента для
+международного поиска работы.
+
+---
+
+## 1. Архитектура
+
+Приложение построено как **Full-Stack SPA (React + TypeScript + Vite + Express)**.
+
+```text
+┌─────────────────────────────────────────────────────────────┐
+│                        Браузер (SPA)                        │
+│  React 19 · TypeScript · Tailwind CSS v4 · lucide-react     │
+│  Состояние: localStorage (профиль, трекер, архив, история)   │
+└───────────────────────────┬─────────────────────────────────┘
+                            │  fetch /api/*
+┌───────────────────────────▼─────────────────────────────────┐
+│                    Express-сервер (порт 3000)               │
+│  · Gemini SDK (@google/genai) — только на сервере           │
+│  · Живые фетчеры: hh.ru, Arbeitnow, Remotive, Jobicy        │
+│  · Парсинг резюме: mammoth (DOCX), Gemini multimodal (PDF)  │
+│  · Проверка URL по белому списку                            │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### Компоненты
+
+| Слой | Технологии |
+|---|---|
+| Frontend | React 19, TypeScript 5.8, Tailwind CSS v4, lucide-react, motion, jsPDF |
+| Backend | Express 4, `@google/genai`, mammoth, dotenv |
+| Сборка | Vite 6 (клиент), esbuild (сервер), tsx (dev) |
+| Хранение | `localStorage` (клиентское персистентное состояние) |
+
+---
+
+## 2. Структура проекта
+
+```text
+HippoJobs/
+├── server.ts                     # Express API + Gemini + живые фетчеры
+├── index.html                    # HTML-точка входа
+├── package.json                  # Зависимости и npm-скрипты
+├── tsconfig.json                 # Конфигурация TypeScript
+├── vite.config.ts                # Vite + React + Tailwind плагины
+├── .env.example                  # Шаблон переменных окружения
+├── .gitignore
+├── README.md                     # Основная документация
+├── AGENTS.md                     # Правила для ИИ-агентов
+├── PROJECT_DOCUMENTATION.md      # Этот файл
+├── ROADMAP.md                    # 30-дневный план развития
+│
+├── src/
+│   ├── main.tsx                  # Вход React
+│   ├── App.tsx                   # Корневой компонент, вкладки, состояние
+│   ├── index.css                 # Tailwind CSS v4
+│   ├── types.ts                  # Модели данных
+│   │
+│   ├── components/
+│   │   ├── Header.tsx            # Шапка, навигация, дата
+│   │   ├── JobSearchTab.tsx      # Поиск, фильтры, доменные пресеты
+│   │   ├── VacancyDetailModal.tsx# Карточка вакансии
+│   │   ├── TailorTab.tsx         # Адаптация CV + Cover Letter
+│   │   ├── DeadlinesTab.tsx      # Трекер и дедлайны
+│   │   ├── DocumentArchiveTab.tsx# Архив документов, экспорт
+│   │   └── FiltersTab.tsx        # Правила и фильтры
+│   │
+│   ├── data/
+│   │   └── defaultTemplates.ts   # Демо-профили и начальные вакансии
+│   │
+│   └── utils/
+│       ├── urlUtils.ts           # Санитизация URL, белый список порталов
+│       ├── relevanceEngine.ts    # Релевантность и ранжирование
+│       ├── fileNaming.ts         # Именование файлов YYYY-MM-DD
+│       └── exportUtils.ts        # PDF / CSV / ICS экспорт
+│
+├── docs/                         # Примеры пакетов документов
+├── reports/                      # Примеры отчётов
+├── work/                         # Примеры данных и шаблонов
+└── research/                     # Исследования источников вакансий
+```
+
+---
+
+## 3. Скрипты
+
+| Команда | Назначение |
+|---|---|
+| `npm run dev` | Dev-сервер `tsx server.ts` на порту 3000 с Vite middleware |
+| `npm run build` | `vite build` + `esbuild server.ts` → `dist/server.cjs` |
+| `npm start` | Запуск продакшн-сервера `node dist/server.cjs` |
+| `npm run lint` | `tsc --noEmit` — проверка типов |
+| `npm run preview` | Превью собранного фронтенда |
+| `npm run clean` | Очистка `dist/` |
+
+---
+
+## 4. API-эндпоинты
+
+Все маршруты реализованы в `server.ts`.
+
+### `GET /api/health`
+Проверка работоспособности.
+
+```json
+{ "status": "ok", "time": "2026-10-30T12:00:00.000Z" }
+```
+
+### `POST /api/vacancies/search`
+Основной поиск. Параллельно опрашивает живые источники и Gemini-агрегатор.
+
+**Запрос:**
+```json
+{
+  "role": "Senior Full-Stack Engineer",
+  "locations": "Worldwide Remote",
+  "experienceLevel": "Mid-Senior",
+  "workFormat": "remote",
+  "candidateSkills": "TypeScript, React, Node.js",
+  "additionalKeywords": "SaaS",
+  "customFilters": "",
+  "targetSources": []
+}
+```
+
+**Ответ:**
+```json
+{
+  "success": true,
+  "vacancies": [ /* Vacancy[] */ ],
+  "count": 18,
+  "totalFound": 18,
+  "companiesCount": 14,
+  "sourcesBreakdown": { "HeadHunter (hh.ru - Прямая ссылка)": 6 },
+  "date": "2026-10-30"
+}
+```
+
+**Пайплайн обработки:**
+1. Параллельный опрос hh.ru / Arbeitnow / Remotive / Jobicy.
+2. Параллельный запрос к Gemini (schema-constrained JSON).
+3. Объединение результатов.
+4. Проверка URL (`verifyAndCleanUrl`) по белому списку.
+5. Фильтрация нерелевантных вакансий (`isRelevantTechJob`).
+6. Дедупликация «компания + должность».
+7. Сортировка по `matchScore`.
+
+### `POST /api/vacancies/translate`
+Перевод карточки вакансии на русский (titleRu, descriptionRu, keyRequirementsRu и др.).
+
+### `POST /api/resume/parse`
+Парсинг резюме в структурированный профиль.
+
+- PDF — нативно через Gemini multimodal (`inlineData: application/pdf`).
+- DOCX — `mammoth.extractRawText`.
+- TXT/MD — прямое чтение.
+- Fallback — эвристический парсер (`parseResumeFallback`).
+
+### `POST /api/tailor`
+Генерация адаптированного резюме, сопроводительного письма и заметок.
+
+**Запрос:**
+```json
+{
+  "candidateProfile": { /* CandidateProfile */ },
+  "jobTitle": "Senior Full-Stack Engineer",
+  "company": "Stripe",
+  "jobDescription": "...",
+  "jobUrl": "https://stripe.com/jobs/search",
+  "language": "en",
+  "tone": "confident-professional"
+}
+```
+
+**Ответ:** `tailoredResumeMarkdown`, `coverLetterMarkdown`, `notesMarkdown`,
+`atsKeywords`, `customizationSummary`, `suggestedDeadline`.
+
+---
+
+## 5. Модели данных (`src/types.ts`)
+
+### `Vacancy`
+Поля: `id`, `title`/`titleRu`, `company`, `location`/`locationRu`, `isRemote`, `workFormat`,
+`visaSponsorship`/`visaSponsorshipRu`, `hasRelocation`, `region`, `url`, `deadline`,
+`languageRequirements`, `localLanguageRequired`, `educationLevel`, `salaryRange`,
+`keyRequirements`/`keyRequirementsRu`, `matchScore`, `matchReason`, `source`,
+`description`/`descriptionRu`, `status`.
+
+### `CandidateProfile`
+`fullName`, `targetTitle`, `summary`, `email`, `phone`, `location`, `skills[]`,
+`experience[]`, `education[]`, `languages[]`.
+
+### `TailoredPackage`
+`id`, `vacancyId`, `jobTitle`, `company`, `date`, `folderName`, `resumeFileName`,
+`coverLetterFileName`, `notesFileName`, `tailoredResumeMarkdown`, `coverLetterMarkdown`,
+`notesMarkdown`, `atsKeywords[]`, `customizationSummary`, `suggestedDeadline`.
+
+### `JobTrackerItem`
+`id`, `vacancyId`, `title`, `company`, `location`, `url`, `deadline`, `status`,
+`dateAdded`, `notes`, `packageId`.
+
+---
+
+## 6. Модули фронтенда
+
+### 🔍 Поиск вакансий (`JobSearchTab.tsx`)
+- Доменные пресеты: Earth Observation & GIS, Full-Stack, Fintech, AI/ML, DevOps.
+- Пресеты локаций: мир, Европа, Канада, Азия/ОАЭ, Казахстан, Германия.
+- Форматы работы: все / remote / onsite / hybrid.
+- Мультиязычное отображение карточек (Smart EN/RU, RU, оригинал).
+- Пакетные действия: в трекер, в адаптацию.
+
+### 📄 Карточка вакансии (`VacancyDetailModal.tsx`)
+- Полное описание, требования, виза/релокация, зарплата, дедлайн.
+- Перевод на русский по запросу.
+- Копирование карточки в буфер обмена.
+- Прямые ссылки: официальный портал, Google-поиск, LinkedIn.
+
+### ✍️ Адаптация (`TailorTab.tsx`)
+- Вход: вакансия (из поиска или вручную).
+- Язык (EN/RU) и тональность письма.
+- Выход: резюме, cover letter, заметки, ATS-ключевые слова.
+- Редактирование результата, сохранение в архив, экспорт PDF/MD.
+
+### 📅 Трекер (`DeadlinesTab.tsx`)
+- Канбан и список, статусы: to_apply → applied → interviewing → offer / rejected.
+- Расчёт оставшихся дней, подсветка срочных дедлайнов.
+- Экспорт `.ics` и ссылка в Google Calendar.
+
+### 📚 Архив (`DocumentArchiveTab.tsx`)
+- Дерево файлов `docs/`, `reports/`, `work/`.
+- Просмотр содержимого, скачивание MD/PDF.
+- Экспорт вакансий в CSV.
+
+---
+
+## 7. Принципы качества данных
+
+1. **Никаких фейковых вакансий.** 0 результатов — честный пустой ответ.
+2. **Белый список URL** (`verifyAndCleanUrl`):
+   - официальные карьерные порталы;
+   - ATS: `jobs.lever.co`, `boards.greenhouse.io`, `apply.workable.com`, `jobs.ashbyhq.com`;
+   - реальные вакансии `hh.ru` / `hh.kz` / `linkedin.com/jobs/view`.
+3. Иначе — Google-поиск по точной вакансии (`isPlaceholder: true`).
+4. **Фильтр нерелевантности** — отсекает sales / HR / legal / ops / medical / clerical.
+5. **Дедупликация** по «компания + должность».
+
+---
+
+## 8. Переменные окружения
+
+| Переменная | Обязательна | Описание |
+|---|---|---|
+| `GEMINI_API_KEY` | Да | Ключ Google Gemini API (только сервер) |
+| `PORT` | Нет | Порт сервера (по умолчанию 3000) |
+| `NODE_ENV` | Нет | `development` / `production` |
+
+---
+
+## 9. Статус и ограничения
+
+### Работает
+- Мультиисточниковый поиск вакансий.
+- ИИ-адаптация резюме и сопроводительных писем.
+- Парсинг резюме PDF/DOCX/TXT/MD.
+- Трекер откликов, архив, экспорт PDF/CSV/ICS.
+- Проверка URL и фильтрация нерелевантных вакансий.
+
+### Временно отключено
+- **Google Drive и Firebase Auth** — интеграция удалена, будет настроена позже.
+
+### Планы
+- Серверное хранение и аутентификация.
+- Уведомления о новых вакансиях.
+- Дополнительные источники (см. `research/`).
