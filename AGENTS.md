@@ -1,4 +1,4 @@
-﻿# AI Agent Instructions & Architecture Guidelines
+# AI Agent Instructions & Architecture Guidelines
 
 ## Project Overview
 

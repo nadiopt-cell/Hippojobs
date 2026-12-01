@@ -1,12 +1,27 @@
+# Dependencies
 node_modules/
-build/
+
+# Build output
 dist/
+build/
+server.cjs
 server.js
-coverage/
-.DS_Store
-*.log
-.env*
+*.tsbuildinfo
+
+# Env & secrets
+.env
+.env.*
 !.env.example
 token.txt
+
+# Local tooling / OS
+.vite/
+tmp/
+coverage/
+*.log
+.DS_Store
 bun.lock
 
+# Editor
+.idea/
+.vscode/
