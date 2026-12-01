@@ -26,12 +26,18 @@ const OPENAI_PRESETS = [
   { label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", model: "deepseek-chat" },
 ];
 
+const GEMINI_DEFAULT_MODEL = "gemini-3.8-flash";
+
 export const AiKeyModal: React.FC<AiKeyModalProps> = ({ isOpen, onClose }) => {
   const existing = getAiSettings();
   const [provider, setProvider] = useState<AiProvider>(existing?.provider || "gemini");
   const [apiKey, setApiKey] = useState(existing?.apiKey || "");
   const [baseUrl, setBaseUrl] = useState(existing?.baseUrl || "https://api.openai.com/v1");
-  const [model, setModel] = useState(existing?.model || "gpt-4o-mini");
+  const [model, setModel] = useState(
+    existing?.model || (existing?.provider === "openai" ? "gpt-4o-mini" : GEMINI_DEFAULT_MODEL)
+  );
+  const [modelOptions, setModelOptions] = useState<string[]>([]);
+  const [isLoadingModels, setIsLoadingModels] = useState(false);
   const [persist, setPersist] = useState(existing?.persist ?? true);
   const [isTesting, setIsTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(null);
@@ -42,7 +48,8 @@ export const AiKeyModal: React.FC<AiKeyModalProps> = ({ isOpen, onClose }) => {
     setProvider(s?.provider || "gemini");
     setApiKey(s?.apiKey || "");
     setBaseUrl(s?.baseUrl || "https://api.openai.com/v1");
-    setModel(s?.model || "gpt-4o-mini");
+    setModel(s?.model || (s?.provider === "openai" ? "gpt-4o-mini" : GEMINI_DEFAULT_MODEL));
+    setModelOptions([]);
     setPersist(s?.persist ?? true);
     setTestResult(null);
   }, [isOpen]);
@@ -59,7 +66,8 @@ export const AiKeyModal: React.FC<AiKeyModalProps> = ({ isOpen, onClose }) => {
     provider,
     apiKey: apiKey.trim(),
     persist,
-    ...(provider === "openai" ? { baseUrl, model } : {}),
+    ...(provider === "openai" ? { baseUrl } : {}),
+    ...(model.trim() ? { model: model.trim() } : {}),
   });
 
   const handleTest = async () => {
@@ -78,9 +86,8 @@ export const AiKeyModal: React.FC<AiKeyModalProps> = ({ isOpen, onClose }) => {
           aiOverride: {
             provider: settings.provider,
             apiKey: settings.apiKey,
-            ...(settings.provider === "openai"
-              ? { baseUrl: settings.baseUrl, model: settings.model }
-              : {}),
+            ...(settings.model ? { model: settings.model } : {}),
+            ...(settings.provider === "openai" ? { baseUrl: settings.baseUrl } : {}),
           },
         }),
       });
@@ -94,6 +101,45 @@ export const AiKeyModal: React.FC<AiKeyModalProps> = ({ isOpen, onClose }) => {
       setTestResult({ ok: false, message: `Сеть недоступна: ${err.message || "ошибка"}` });
     } finally {
       setIsTesting(false);
+    }
+  };
+
+  const handleLoadModels = async () => {
+    if (apiKey.trim().length < 10) {
+      setTestResult({ ok: false, message: "Сначала вставьте ключ" });
+      return;
+    }
+    setIsLoadingModels(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/ai-models", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          aiOverride: {
+            provider,
+            apiKey: apiKey.trim(),
+            ...(model.trim() ? { model: model.trim() } : {}),
+            ...(provider === "openai" ? { baseUrl } : {}),
+          },
+        }),
+      });
+      const data = await res.json();
+      if (data.success && Array.isArray(data.models)) {
+        setModelOptions(data.models);
+        if (data.models.length === 0) {
+          setTestResult({ ok: false, message: "Ключ принят, но доступных моделей не найдено" });
+        } else {
+          setTestResult({ ok: true, message: `Доступно моделей: ${data.models.length}. Выберите подходящую.` });
+          if (!data.models.includes(model)) setModel(data.models[0]);
+        }
+      } else {
+        setTestResult({ ok: false, message: data.error || "Не удалось получить список моделей" });
+      }
+    } catch (err: any) {
+      setTestResult({ ok: false, message: `Сеть недоступна: ${err.message || "ошибка"}` });
+    } finally {
+      setIsLoadingModels(false);
     }
   };
 
@@ -144,7 +190,12 @@ export const AiKeyModal: React.FC<AiKeyModalProps> = ({ isOpen, onClose }) => {
 
           <div className="bg-slate-100 p-1 rounded-xl flex">
             <button
-              onClick={() => { setProvider("gemini"); setTestResult(null); }}
+              onClick={() => {
+                setProvider("gemini");
+                if (!/^gemini/i.test(model)) setModel(GEMINI_DEFAULT_MODEL);
+                setModelOptions([]);
+                setTestResult(null);
+              }}
               className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
                 provider === "gemini" ? "bg-white text-blue-700 shadow-xs" : "text-slate-500"
               }`}
@@ -152,7 +203,12 @@ export const AiKeyModal: React.FC<AiKeyModalProps> = ({ isOpen, onClose }) => {
               Google AI
             </button>
             <button
-              onClick={() => { setProvider("openai"); setTestResult(null); }}
+              onClick={() => {
+                setProvider("openai");
+                if (/^gemini/i.test(model)) setModel("gpt-4o-mini");
+                setModelOptions([]);
+                setTestResult(null);
+              }}
               className={`flex-1 py-2 text-xs font-semibold rounded-lg transition-all ${
                 provider === "openai" ? "bg-white text-blue-700 shadow-xs" : "text-slate-500"
               }`}
@@ -165,6 +221,9 @@ export const AiKeyModal: React.FC<AiKeyModalProps> = ({ isOpen, onClose }) => {
             <div className="text-xs text-slate-600 bg-blue-50/60 border border-blue-100 rounded-xl px-3 py-2.5">
               Бесплатный ключ: <b>aistudio.google.com</b> → «Get API key». Free-тира хватает на
               десятки генераций в день.
+              <p className="mt-1 text-[11px] text-blue-900/80">
+                Если серверный ключ недоступен в вашем регионе, добавленный здесь ключ имеет приоритет.
+              </p>
             </div>
           ) : (
             <div className="space-y-3">
@@ -193,18 +252,45 @@ export const AiKeyModal: React.FC<AiKeyModalProps> = ({ isOpen, onClose }) => {
                   className="w-full text-xs font-mono px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Модель</label>
-                <input
-                  type="text"
-                  value={model}
-                  onChange={(e) => setModel(e.target.value)}
-                  placeholder="llama-3.3-70b-versatile"
-                  className="w-full text-xs font-mono px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
             </div>
           )}
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <label className="block text-xs font-semibold text-slate-700">Модель</label>
+              <button
+                type="button"
+                onClick={handleLoadModels}
+                disabled={isLoadingModels}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-700 hover:text-blue-800 disabled:opacity-50"
+              >
+                {isLoadingModels ? <Loader2 className="w-3 h-3 animate-spin" /> : null}
+                {isLoadingModels ? "Загрузка..." : "Загрузить доступные"}
+              </button>
+            </div>
+            <input
+              type="text"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              placeholder={provider === "gemini" ? GEMINI_DEFAULT_MODEL : "gpt-4o-mini"}
+              className="w-full text-xs font-mono px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+            />
+            {modelOptions.length > 0 && (
+              <select
+                value={modelOptions.includes(model) ? model : ""}
+                onChange={(e) => setModel(e.target.value)}
+                className="w-full text-xs px-3 py-2 rounded-lg border border-slate-300 bg-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">Выберите доступную модель</option>
+                {modelOptions.map((m) => (
+                  <option key={m} value={m}>{m}</option>
+                ))}
+              </select>
+            )}
+            <p className="text-[11px] text-slate-400">
+              Список зависит от ключа и региона. Если Gemini недоступен, используйте OpenAI-совместимого провайдера.
+            </p>
+          </div>
 
           <div>
             <label className="block text-xs font-semibold text-slate-700 mb-1">API-ключ</label>

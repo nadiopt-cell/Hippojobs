@@ -228,6 +228,7 @@ const AI_RATE_LIMITS: Record<string, number> = {
   "/api/resume/parse": 8,
   "/api/vacancies/translate": 20,
   "/api/ai-test": 10,
+  "/api/ai-models": 10,
 };
 const rateLimitCounters = new Map<string, { windowStart: number; count: number }>();
 
@@ -2376,6 +2377,61 @@ app.post("/api/ai-test", async (req, res) => {
 });
 
 // Live Diagnostic Check for All Aggregators
+/**
+ * Lists models available for a user-supplied key (BYOK).
+ * Helps pick a working Gemini model when the default is unavailable.
+ */
+app.post("/api/ai-models", async (req, res) => {
+  const override = sanitizeAiOverride(req.body?.aiOverride || req.body);
+  if (!override) {
+    return res.status(400).json({ success: false, error: "Передайте ключ и провайдера" });
+  }
+  try {
+    if (override.provider === "openai") {
+      const baseUrl = override.baseUrl || OPENAI_BASE_URL;
+      const r = await fetch(`${baseUrl}/models`, {
+        headers: { Authorization: `Bearer ${override.apiKey}` },
+        signal: AbortSignal.timeout(15000),
+      });
+      const data = (await r.json().catch(() => ({}))) as any;
+      if (!r.ok) {
+        return res.status(400).json({
+          success: false,
+          error: redactSecrets(data?.error?.message || `API вернул HTTP ${r.status}`),
+        });
+      }
+      const models = Array.isArray(data?.data)
+        ? data.data.map((m: any) => String(m.id || "")).filter(Boolean).slice(0, 120)
+        : [];
+      return res.json({ success: true, provider: "openai", models });
+    }
+
+    const r = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {
+      headers: { "x-goog-api-key": override.apiKey },
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = (await r.json().catch(() => ({}))) as any;
+    if (!r.ok) {
+      return res.status(400).json({
+        success: false,
+        error: redactSecrets(data?.error?.message || `Google AI вернул HTTP ${r.status}`),
+      });
+    }
+    const models = Array.isArray(data?.models)
+      ? data.models
+          .filter((m: any) => (m.supportedGenerationMethods || []).includes("generateContent"))
+          .map((m: any) => String(m.name || "").replace(/^models\//, ""))
+          .filter(Boolean)
+          .slice(0, 120)
+      : [];
+    return res.json({ success: true, provider: "gemini", models });
+  } catch (err: any) {
+    return res.status(400).json({
+      success: false,
+      error: redactSecrets(err?.message || "Не удалось получить список моделей").slice(0, 240),
+    });
+  }
+});
 app.get("/api/sources/health", async (_req, res) => {
   const testCtx: SearchQueryContext = {
     role: "GIS Remote Sensing Engineer",
