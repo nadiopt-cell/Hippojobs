@@ -166,11 +166,10 @@ export function generateIcsCalendar(
   jobUrl?: string,
   notes?: string
 ) {
-  let targetDate = new Date(deadlineDateStr);
-  if (isNaN(targetDate.getTime())) {
-    // If deadline is text like "Open until filled", default to 14 days ahead
-    targetDate = new Date();
-    targetDate.setDate(targetDate.getDate() + 14);
+  const targetDate = new Date(deadlineDateStr);
+  if (!deadlineDateStr || isNaN(targetDate.getTime())) {
+    // Never invent a deadline: skip the calendar event instead.
+    return;
   }
 
   const year = targetDate.getFullYear();
@@ -217,10 +216,9 @@ export function getGoogleCalendarUrl(
   deadlineDateStr: string,
   jobUrl?: string
 ): string {
-  let targetDate = new Date(deadlineDateStr);
-  if (isNaN(targetDate.getTime())) {
-    targetDate = new Date();
-    targetDate.setDate(targetDate.getDate() + 14);
+  const targetDate = new Date(deadlineDateStr);
+  if (!deadlineDateStr || isNaN(targetDate.getTime())) {
+    return "";
   }
 
   const year = targetDate.getFullYear();

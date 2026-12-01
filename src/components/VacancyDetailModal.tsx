@@ -101,9 +101,9 @@ export const VacancyDetailModal: React.FC<VacancyDetailModalProps> = ({
 Тип позиции: ${posType.toUpperCase()}
 Локация: ${v.location} (Формат: ${v.workFormat || (v.isRemote ? "Remote" : "On-site")})
 Зарплата / Финансирование: ${v.salaryRange || "По договоренности"}
-Виза/Релокация: ${v.visaSponsorship || "Уточняется"}
-Языковые требования: ${v.languageRequirements || "English"}
-Дедлайн: ${v.deadline}
+Виза/Релокация: ${v.visaSponsorship || "не указано"}
+Языковые требования: ${v.languageRequirements || "не указаны"}
+Дедлайн: ${v.deadline || "не указан"}
 Источник: ${v.source}
 
 КЛЮЧЕВЫЕ ТРЕБОВАНИЯ:
@@ -241,10 +241,10 @@ ${v.description}
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Язык и дедлайн</span>
               <p className="font-medium text-slate-800 flex items-center gap-1.5">
                 <Languages className="w-4 h-4 text-amber-600 shrink-0" />
-                <span>{modalLangReq || "Английский"}</span>
+                <span>{modalLangReq || "не указаны"}</span>
               </p>
               <p className="text-xs text-slate-500 pl-5">
-                Дедлайн приема заявок: <span className="font-semibold text-slate-700">{v.deadline}</span>
+                Дедлайн приема заявок: <span className="font-semibold text-slate-700">{v.deadline || "не указан в источнике"}</span>
               </p>
             </div>
           </div>
@@ -273,15 +273,15 @@ ${v.description}
                 </div>
                 <div>
                   <span className="text-[11px] font-semibold text-purple-700 block">Научное направление:</span>
-                  <span className="font-medium text-slate-800">{academicDetails.researchField}</span>
+                  <span className="font-medium text-slate-800">{academicDetails.researchField || "Не указано"}</span>
                 </div>
                 <div>
                   <span className="text-[11px] font-semibold text-purple-700 block">Финансирование / Грант:</span>
-                  <span className="font-semibold text-emerald-800">{academicDetails.funding}</span>
+                  <span className="font-semibold text-emerald-800">{academicDetails.funding || "Не указано"}</span>
                 </div>
                 <div>
                   <span className="text-[11px] font-semibold text-purple-700 block">Требуемая степень:</span>
-                  <span className="font-medium text-slate-800">{academicDetails.requiredDegree}</span>
+                  <span className="font-medium text-slate-800">{academicDetails.requiredDegree || "Не указано"}</span>
                 </div>
               </div>
             </div>

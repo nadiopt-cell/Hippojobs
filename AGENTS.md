@@ -27,6 +27,8 @@
   устойчивыми: при сомнении — Google-поиск по точной вакансии, а не выдуманный путь.
 - Если живые источники вернули 0 результатов — честно вернуть пустой массив,
   а не подставлять демо-данные.
+- AI **не генерирует вакансии.** Недопустимо поручать LLM придумывать названия, компании,
+  дедлайны, зарплаты или визовые условия.
 
 ### 4. Styling & UI
 - Tailwind CSS v4 подключён через `@tailwindcss/vite` и `@import "tailwindcss";` в `src/index.css`.
@@ -48,7 +50,7 @@
 
 | Файл | Назначение |
 |---|---|
-| `server.ts` | Express-сервер, Gemini 3.7 Flash, `/api/*`, живые фетчеры вакансий |
+| `server.ts` | Express-сервер, Gemini 3.8 Flash, `/api/*`, живые фетчеры вакансий |
 | `src/types.ts` | Центральные модели (Vacancy, CandidateProfile, TailoredPackage, JobTrackerItem) |
 | `src/components/JobSearchTab.tsx` | Поиск вакансий, фильтры, доменные пресеты |
 | `src/components/VacancyDetailModal.tsx` | Карточка вакансии, перевод, копирование |
@@ -69,8 +71,8 @@
 3. **Remotive** — `https://remotive.com/api/remote-jobs`
 4. **Jobicy** — `https://jobicy.com/api/v2/remote-jobs`
 
-Плюс Gemini-агрегатор для специализированных доменов (Earth Observation, GIS, Fintech,
-AI/ML, DevOps).
+Gemini **не генерирует вакансии**: он используется только для перевода карточек,
+разбора резюме и адаптации документов.
 
 ---
 

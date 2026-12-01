@@ -51,22 +51,21 @@ export const TailorTab: React.FC<TailorTabProps> = ({
 
   // Input states
   const [targetJobTitle, setTargetJobTitle] = useState(
-    selectedVacancy?.title || "Senior Full Stack Software Engineer"
+    selectedVacancy?.title || ""
   );
   const [targetCompany, setTargetCompany] = useState(
-    selectedVacancy?.company || "Global Tech Corp"
+    selectedVacancy?.company || ""
   );
   const [targetJobUrl, setTargetJobUrl] = useState(
     selectedVacancy?.url
       ? sanitizeVacancyUrl(selectedVacancy.url, selectedVacancy.title, selectedVacancy.company, selectedVacancy.source)
-      : "https://about.gitlab.com/jobs/all-jobs/"
+      : ""
   );
   const [targetDeadline, setTargetDeadline] = useState(
-    selectedVacancy?.deadline || "2026-09-15"
+    selectedVacancy?.deadline || ""
   );
   const [targetJobDescription, setTargetJobDescription] = useState(
-    selectedVacancy?.description ||
-      "We are looking for a Senior Full-Stack Engineer with solid experience in TypeScript, React, and scalable backend architecture to join our international distributed team. English proficiency is required. Relocation support or remote contract offered."
+    selectedVacancy?.description || ""
   );
 
   const [language, setLanguage] = useState<"en" | "ru">("en");
@@ -96,7 +95,7 @@ export const TailorTab: React.FC<TailorTabProps> = ({
     setTargetJobTitle(v.title);
     setTargetCompany(v.company);
     setTargetJobUrl(validUrl);
-    setTargetDeadline(v.deadline || "2026-09-15");
+    setTargetDeadline(v.deadline || "");
     const isAcad =
       v.positionType === "phd" ||
       v.positionType === "postdoc" ||

@@ -52,7 +52,7 @@ export function detectCandidateTrack(ctx: CandidateQueryContext): Set<JobTrack> 
     tracks.add("ACADEMIC_RESEARCH");
   }
 
-  const isSalesIntent = /\b(sales|account\s*executive|bdr|sdr|business\s*development|pre-sales|presales|sales\s*engineer|commercial\s*director|key\s*account)\b/i.test(text);
+  const isSalesIntent = /\b(sales|account\s*executive|bdr|sdr|business\s*development|pre-sales|presales|sales\s*engineer|commercial\s*director|key\s*account|marketing|revenue|communications|partnerships)\b/i.test(text);
   const isLegalIntent = /\b(lawyer|legal|counsel|attorney|paralegal|jurist|datenschutz|compliance)\b/i.test(text);
   const isHRIntent = /\b(human\s*resources|recruiter|recruiting|talent\s*acquisition|people\s*operations|payroll|hr\s*manager)\b/i.test(text);
   const isProductDesignIntent = /\b(product\s*manager|product\s*owner|ux|ui|designer|ux\/ui|design\s*system|figma|ux\s*researcher)\b/i.test(text);
@@ -81,7 +81,7 @@ export function detectJobTrack(title: string, tags: string[] = [], description: 
   const jobText = `${title} ${tags.join(" ")} ${description.slice(0, 350)}`.toLowerCase();
 
   if (
-    /\b(sales\s*engineer|sales\s*engineering|director\s*sales|sales\s*director|pre-sales|presales|solution\s*sales|account\s*executive|bdr|sdr|business\s*development\s*representative|inside\s*sales|sales\s*manager|sales\s*rep|sales\s*compensation|enterprise\s*sales|channel\s*sales|telemarketer|cold\s*caller)\b/i.test(
+    /\b(sales\s*engineer|sales\s*engineering|director\s*sales|sales\s*director|pre-sales|presales|solution\s*sales|account\s*executive|bdr|sdr|business\s*development\s*representative|inside\s*sales|sales\s*manager|sales\s*rep|sales\s*compensation|enterprise\s*sales|channel\s*sales|telemarketer|cold\s*caller|chief\s*revenue\s*officer|revenue\s*(officer|operations)|marketing|content\s*marketing|field\s*marketing|growth\s*marketing|product\s*marketing|performance\s*marketing|brand\s*(manager|lead)|seo\s*(manager|specialist)|demand\s*generation|communications?\s*(manager|lead|specialist)|public\s*relations|partnerships?\s*(manager|lead)|business\s*development|founder\s*associate|sales\s*(strategy|operations|ops|planning|analyst|enablement|specialist|consultant|representative|rep|associate|executive|lead)|revenue\s*operations|gtm|go-to-market)\b/i.test(
       jobText
     )
   ) {
@@ -89,7 +89,7 @@ export function detectJobTrack(title: string, tags: string[] = [], description: 
   }
 
   if (
-    /\b(lawyer|legal\s*counsel|counsel|attorney|paralegal|jurist|juristin|rechtsanwalt|notar|datenschutzbeauftragter|privacy\s*counsel|data\s*privacy\s*lawyer)\b/i.test(
+    /\b(lawyer|legal\s*counsel|counsel|attorney|paralegal|jurist|juristin|rechtsanwalt|notar|datenschutzbeauftragter|privacy\s*counsel|data\s*privacy\s*lawyer|negotiator|contract\s*negotiator)\b/i.test(
       jobText
     )
   ) {
@@ -105,7 +105,7 @@ export function detectJobTrack(title: string, tags: string[] = [], description: 
   }
 
   if (
-    /\b(ohs|ehs|occupational\s*health|safety\s*officer|safety\s*specialist|contract\s*management|contract\s*manager|contracts\s*specialist|procurement|supply\s*chain|logistics|purchasing|facility\s*manager|facility\s*management|workforce\s*optimization|workforce\s*management|solution\s*manager|customer\s*developer\s*experience|customer\s*experience\s*manager|cx\s*manager)\b/i.test(
+    /\b(ohs|ehs|occupational\s*health|safety\s*officer|safety\s*specialist|contract\s*management|contract\s*manager|contracts\s*specialist|procurement|supply\s*chain|logistics|purchasing|facility\s*manager|facility\s*management|workforce\s*optimization|workforce\s*management|solution\s*manager|customer\s*developer\s*experience|customer\s*experience\s*manager|cx\s*manager|projektcontroller|controller|finance|accounting|bookkeeping|buchhaltung|customer\s*strategy\s*(&|and)\s*operations|buyer|procurement|purchasing|financial|reporting|accounts?\s*(payable|receivable)|investigator|trust\s*(&|and)\s*safety|metering|photovoltaik|pv-planer|elektrotechnik|energiedaten)\b/i.test(
       jobText
     )
   ) {
@@ -211,7 +211,7 @@ export function inferAcademicDetails(item: {
   if (!isAcademicContext) return undefined;
 
   // Research field
-  let researchField = "Geospatial & Computational Sciences";
+  let researchField: string | undefined;
   if (/forest|forestry|silviculture|лесное|лесоводств|biomass|canopy|tree|timber|carbon/i.test(fullText)) {
     researchField = "Forestry, Ecosystem Monitoring & Carbon Dynamics";
   } else if (/earth\s*observation|remote\s*sensing|sar|sentinel|landsat|lidar|photogrammetry/i.test(fullText)) {
@@ -223,7 +223,7 @@ export function inferAcademicDetails(item: {
   }
 
   // Funding
-  let funding = "Fully Funded (University / Grant)";
+  let funding: string | undefined;
   if (/horizon\s*europe|erc|marie\s*curie|msca/i.test(fullText)) {
     funding = "EU Horizon Europe / ERC / MSCA Fellowship (100% Funded)";
   } else if (/dfg|tv-l\s*e13|tvöD\s*e13|bmbf/i.test(fullText)) {
@@ -234,28 +234,16 @@ export function inferAcademicDetails(item: {
     funding = "ESA / DLR Research Fellowship Grant";
   }
 
-  // Contract Duration
-  let contractDuration = posType === "phd" ? "3 – 4 years (Full-time)" : posType === "postdoc" ? "2 – 3 years (with extension option)" : "2 – 4 years";
+  // Contract Duration (only if explicitly stated)
   const durMatch = fullText.match(/(\d\s*(?:to|-|–)\s*\d\s*years|\d\s*years|\d{2}\s*months)/i);
-  if (durMatch) {
-    contractDuration = durMatch[1];
-  }
-
-  // Required Degree
-  const requiredDegree =
-    posType === "postdoc"
-      ? "PhD / Doctorate in Remote Sensing, Forestry, GIS, CS, or related field"
-      : posType === "phd"
-      ? "Master's degree (MSc / M.S.) in GIS, Forestry, Environmental Science, CS, or Physics"
-      : "MSc or PhD in relevant scientific discipline";
+  const contractDuration = durMatch ? durMatch[1] : undefined;
 
   return {
     researchField,
-    university: item.company || "Research University / Institute",
+    university: item.company || undefined,
     funding,
     contractDuration,
-    requiredDegree,
-    researchTopic: item.title || "Applied Scientific Research",
+    researchTopic: item.title || undefined,
   };
 }
 
@@ -537,12 +525,12 @@ export function computeExplainableMatch(
         detail: "Обычно требуется диплом магистра (MSc) к моменту начала контракта",
       });
     }
-  } else {
+  } else if (vacancy.educationLevel === "bachelor" || vacancy.educationLevel === "master") {
     strengths.push({
       icon: "🎓",
-      label: "Образование — соответствует требованиям",
+      label: "Уровень образования указан",
       level: "meets",
-      detail: "Образовательный профиль полностью подходит",
+      detail: "Проверьте соответствие степени в описании вакансии",
     });
   }
 
@@ -562,12 +550,12 @@ export function computeExplainableMatch(
       severity: "warning",
       detail: "В описании указано требование к владению национальным языком страны работодателя",
     });
-  } else {
+  } else if (/\b(english|английск)\b/i.test(langReqText)) {
     strengths.push({
       icon: "🇬🇧",
-      label: "Английский язык — достаточно",
-      level: "excellent",
-      detail: "Местный язык не требуется, рабочий язык команды — английский",
+      label: "Английский указан в требованиях",
+      level: "good",
+      detail: "Рабочий язык вакансии — английский",
     });
   }
 

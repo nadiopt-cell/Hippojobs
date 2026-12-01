@@ -141,13 +141,11 @@ HippoJobs/
 ```
 
 **Пайплайн обработки:**
-1. Параллельный опрос hh.ru / Arbeitnow / Remotive / Jobicy.
-2. Параллельный запрос к Gemini (schema-constrained JSON).
-3. Объединение результатов.
-4. Проверка URL (`verifyAndCleanUrl`) по белому списку.
-5. Фильтрация нерелевантных вакансий (`isRelevantTechJob`).
-6. Дедупликация «компания + должность».
-7. Сортировка по `matchScore`.
+1. Параллельный опрос 15 живых источников.
+2. Проверка URL (`verifyAndCleanUrl`) по белому списку.
+3. Фильтрация нерелевантных вакансий (общий `isUniversallyRelevantJob`).
+4. Дедупликация «компания + должность».
+5. Сортировка по `matchScore` (до перехода на честный скоринг v2).
 
 ### `POST /api/vacancies/translate`
 Перевод карточки вакансии на русский (titleRu, descriptionRu, keyRequirementsRu и др.).

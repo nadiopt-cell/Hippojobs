@@ -63,26 +63,30 @@ export const DocumentArchiveTab: React.FC<DocumentArchiveTabProps> = ({
 
   ;
 
-  // Generate dynamic search report
-  const searchReportContent = `# Search & Market Intelligence Report (${currentDate})
+  // Report is computed from the current data: no hardcoded compliance claims.
+  const datedVacancies = vacancies.filter((v) => Boolean(v.deadline));
+  const expiredVacancies = datedVacancies.filter((v) => {
+    const t = new Date(v.deadline).getTime();
+    return Number.isFinite(t) && t < Date.now();
+  });
+  const companiesCount = new Set(vacancies.map((v) => v.company)).size;
 
-## Summary
-- Target Role: Software Engineer / Tech Roles
-- Total Active Vacancies Analyzed: ${vacancies.length}
-- Target Markets: Worldwide Remote, Europe (English / Relocation), USA Remote
-- Application Packages Generated: ${packages.length}
+  const searchReportContent = `# Отчёт по текущей выдаче (${currentDate})
 
-## Strict Filter Compliance Audit
-- [x] Expired Deadlines: 0% included (all filtered out)
-- [x] Mandatory Local Language: 0% included (100% English-friendly / international)
-- [x] Postdoc Positions: 0% included (strictly excluded)
+## Сводка
+- Вакансий в выдаче: ${vacancies.length}
+- Уникальных компаний: ${companiesCount}
+- Источник указал дедлайн: ${datedVacancies.length}
+- Дедлайн не указан: ${vacancies.length - datedVacancies.length}
+- Дедлайн уже истёк: ${expiredVacancies.length}
+- Сформированных пакетов документов: ${packages.length}
 
-## Top Matching Opportunities
+## Топ-5 по текущей сортировке
 ${vacancies
   .slice(0, 5)
   .map(
     (v, i) =>
-      `${i + 1}. **${v.title}** at *${v.company}* (${v.location}) — Match Score: ${v.matchScore}% | Deadline: ${v.deadline}`
+      `${i + 1}. **${v.title}** at *${v.company}* (${v.location}) — Match Score: ${v.matchScore}% | Deadline: ${v.deadline || "не указан"}`
   )
   .join("\n")}
 `;

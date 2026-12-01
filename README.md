@@ -8,7 +8,7 @@
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
 [![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)](https://vite.dev)
 [![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)](https://expressjs.com)
-[![Gemini](https://img.shields.io/badge/Google%20Gemini-3.7%20Flash-4285F4?logo=google&logoColor=white)](https://ai.google.dev)
+[![Gemini](https://img.shields.io/badge/Google%20Gemini-Flash-4285F4?logo=google&logoColor=white)](https://ai.google.dev)
 [![Tailwind](https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
 
 </div>
@@ -34,8 +34,8 @@
   - Arbeitnow — `arbeitnow.com/api/job-board-api`
   - Remotive — `remotive.com/api/remote-jobs`
   - Jobicy — `jobicy.com/api/v2/remote-jobs`
-- **Gemini-агрегатор** — добирает специализированные вакансии (Earth Observation, GIS,
-  Fintech, AI/ML, DevOps и др.) с русским переводом полей.
+- **Никакой AI-генерации вакансий** — Gemini используется только для перевода карточек,
+  разбора резюме и адаптации документов; выдачу формируют исключительно живые источники.
 - **Строгая фильтрация релевантности** — отсекаются sales / HR / legal / ops / medical
   вакансии, если кандидат ищет инженерную роль.
 - **Дедупликация** по связке «компания + должность».
@@ -72,10 +72,6 @@
         │            │  Живые API-источники │
         │            │  hh.ru · Arbeitnow   │
         │            │  Remotive · Jobicy   │
-        │            └──────────┬───────────┘
-        │                       │
-        │            ┌──────────▼───────────┐
-        │            │  Gemini-агрегатор    │
         │            └──────────┬───────────┘
         │                       │
         │            ┌──────────▼───────────┐
@@ -140,8 +136,8 @@ npm run dev
 ### Продакшн-сборка
 
 ```bash
-npm run build   # vite build + esbuild server.ts -> dist/server.cjs
-npm start       # node dist/server.cjs
+npm run build   # vite build + esbuild server.ts -> server.cjs
+npm start       # node server.cjs
 ```
 
 ---

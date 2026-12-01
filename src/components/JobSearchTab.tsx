@@ -148,6 +148,7 @@ const AVAILABLE_SOURCES = [
   { id: "smartrecruiters_ats", name: "SmartRecruiters API (CERN, SGS Env, Bosch)", shortName: "SmartRecruiters", flag: "🔬" },
   { id: "lever_recruitee_ats", name: "Lever & Recruitee ATS (Palantir, Channable NL)", shortName: "Lever/Recruitee", flag: "🇳🇱" },
   { id: "himalayas_muse", name: "Himalayas & The Muse Open APIs", shortName: "Himalayas/Muse", flag: "🏔️" },
+  { id: "usajobs_gov", name: "USAJobs Gov API (optional key)", shortName: "USAJobs", flag: "🇺🇸" },
 ];
 
 const LOCATION_PRESETS = [
@@ -184,7 +185,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
   const [excludeKeywords, setExcludeKeywords] = useState("");
 
   const [selectedSources, setSelectedSources] = useState<string[]>(
-    AVAILABLE_SOURCES.map((s) => s.name)
+    AVAILABLE_SOURCES.map((s) => s.id)
   );
   const [isLoading, setIsLoading] = useState(false);
   const [loadingStepIdx, setLoadingStepIdx] = useState(0);
@@ -408,9 +409,8 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
       const data = await res.json();
       if (!Array.isArray(data?.items)) return [];
 
-      const deadlineDate = new Date(Date.now() + 18 * 86400000).toISOString().split("T")[0];
       return data.items.slice(0, 6).map((item: any, idx: number) => {
-        const areaName = item.area?.name || "Казахстан / СНГ";
+        const areaName = item.area?.name || "Не указано";
         const isRemote =
           item.schedule?.id === "remote" ||
           Boolean(item.name && item.name.toLowerCase().includes("удален"));
@@ -422,7 +422,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
           item.alternate_url ||
           (isKazakhstan ? `https://hh.kz/vacancy/${item.id}` : `https://hh.ru/vacancy/${item.id}`);
 
-        let salaryText = "По договоренности";
+        let salaryText = "Не указано";
         if (item.salary) {
           const from = item.salary.from ? item.salary.from.toLocaleString("ru-RU") : "";
           const to = item.salary.to ? item.salary.to.toLocaleString("ru-RU") : "";
@@ -441,16 +441,12 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
           id: `hh-client-${item.id || idx}`,
           title: item.name || queryText,
           titleRu: item.name || queryText,
-          company: item.employer?.name || "IT Компания",
+          company: item.employer?.name || "Не указана",
           location: `${areaName}${isRemote ? " (Удаленно)" : ""}`,
           locationRu: `${areaName}${isRemote ? " (Удаленно)" : ""}`,
           isRemote,
           workFormat: isRemote ? "remote" : "onsite",
           region: "cis",
-          hasRelocation: true,
-          localLanguageRequired: false,
-          educationLevel: "bachelor",
-          educationLevelRu: "Высшее образование",
           positionType: posType,
           academicDetails: inferAcademicDetails({
             title: item.name,
@@ -458,16 +454,16 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
             description: fullDesc,
             positionType: posType,
           }),
-          visaSponsorship: "Официальное трудоустройство / Релокация",
-          visaSponsorshipRu: "Официальное трудоустройство / Релокация",
+          visaSponsorship: "",
+          visaSponsorshipRu: "",
           url: directUrl,
-          deadline: deadlineDate,
-          languageRequirements: "Русский (Свободный), Английский (B2)",
-          languageRequirementsRu: "Русский (Свободный), Английский (B2)",
+          deadline: "",
+          languageRequirements: "",
+          languageRequirementsRu: "",
           salaryRange: salaryText,
           salaryRangeRu: salaryText,
-          keyRequirements: [queryText, "Профильный опыт", "Git"],
-          keyRequirementsRu: [queryText, "Профильный опыт", "Git"],
+          keyRequirements: [],
+          keyRequirementsRu: [],
           matchScore: 92 - idx,
           matchReason: `Подтвержденная вакансия из HeadHunter (${isKazakhstan ? "hh.kz" : "hh.ru"}) с прямой ссылкой.`,
           source: isKazakhstan ? "HeadHunter (hh.kz - Прямая ссылка)" : "HeadHunter (hh.ru - Прямая ссылка)",
@@ -1435,7 +1431,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
 
           <div className="flex items-center gap-1 text-xs text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
             <ShieldCheck className="w-3.5 h-3.5" />
-            <span className="font-semibold">7 live-адаптеров JobSource + белый список URL</span>
+            <span className="font-semibold">{AVAILABLE_SOURCES.length} live-адаптеров JobSource + белый список URL</span>
           </div>
         </div>
 
@@ -1589,7 +1585,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
           <div className="pt-2 border-t border-slate-100 space-y-2.5">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <label className="block text-xs font-bold text-slate-700">
-                Подключенные адаптеры источников (14 безключевых Live API + ATS):
+                Подключенные адаптеры источников ({AVAILABLE_SOURCES.length} Live API + ATS):
               </label>
               <div className="flex items-center gap-2">
                 <span className="text-[11px] text-slate-500">
@@ -1608,12 +1604,12 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
             </div>
             <div className="flex items-center gap-2 flex-wrap">
               {AVAILABLE_SOURCES.map((source) => {
-                const isSelected = selectedSources.includes(source.name);
+                const isSelected = selectedSources.includes(source.id);
                 return (
                   <button
                     key={source.id}
                     type="button"
-                    onClick={() => toggleSource(source.name)}
+                    onClick={() => toggleSource(source.id)}
                     className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition-all cursor-pointer ${
                       isSelected
                         ? "bg-blue-50 text-blue-800 border-blue-300 shadow-2xs"
@@ -2477,7 +2473,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                             </>
                           )}
                           <span>•</span>
-                          <span className="text-slate-500">Дедлайн: {vacancy.deadline}</span>
+                          <span className="text-slate-500">Дедлайн: {vacancy.deadline || "не указан"}</span>
                         </div>
                       </div>
                     </div>

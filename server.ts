@@ -8,8 +8,28 @@ import {
   computeExplainableMatch,
   inferAcademicDetails,
   inferPositionType,
+  isUniversallyRelevantJob,
 } from "./src/utils/relevanceEngine";
 import { SearchMode } from "./src/types";
+
+function decodeHtmlEntities(input: string = ""): string {
+  return String(input)
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#0*39;/g, "'")
+    .replace(/&#x0*27;/gi, "'")
+    .replace(/&#(\d+);/g, (m, code) => {
+      const n = Number(code);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
+    })
+    .replace(/&#x([0-9a-f]+);/gi, (m, code) => {
+      const n = parseInt(code, 16);
+      return Number.isFinite(n) && n > 0 && n < 0x110000 ? String.fromCodePoint(n) : m;
+    });
+}
 
 dotenv.config();
 
@@ -201,7 +221,7 @@ function inferVacancyAttributes(item: {
     allText.includes("visa support");
 
   // 3. Local Language Required
-  let localLanguageRequired = false;
+  let localLanguageRequired: boolean | undefined = undefined;
   if (
     lang.includes("not required") ||
     lang.includes("не требуется") ||
@@ -226,7 +246,7 @@ function inferVacancyAttributes(item: {
 
   // 4. Education level
   let educationLevel: "any" | "bachelor" | "master" | "phd" = "any";
-  let educationLevelRu = "Не имеет значения / Практический опыт";
+  let educationLevelRu = "Не указано";
   if (
     allText.includes("phd") ||
     allText.includes("кандидат наук") ||
@@ -285,69 +305,11 @@ function isRelevantTechJob(
   candidateSkills: string = "",
   searchMode: SearchMode = "jobs"
 ): boolean {
-  const combinedJobText = `${title} ${tags.join(" ")} ${company}`.toLowerCase();
-  const queryContext = `${role} ${keywords} ${candidateSkills}`.toLowerCase();
-
-  const isCandidateSeekingSales = /\b(sales|account\s*executive|bdr|sdr|business\s*development|pre-sales|presales|sales\s*engineer|commercial\s*director)\b/i.test(queryContext);
-  const isCandidateSeekingLegal = /\b(lawyer|legal|counsel|attorney|paralegal|jurist|datenschutz)\b/i.test(queryContext);
-  const isCandidateSeekingHR = /\b(human\s*resources|recruiter|recruiting|talent\s*acquisition|payroll|hr\s*manager)\b/i.test(queryContext);
-  const isCandidateSeekingOps = /\b(facility|ohs|ehs|occupational\s*health|safety\s*officer|procurement|supply\s*chain|logistics)\b/i.test(queryContext);
-
-  const isJobSales = /\b(sales\s*engineer|sales\s*engineering|director\s*sales|sales\s*director|pre-sales|presales|solution\s*sales|account\s*executive|bdr|sdr|business\s*development\s*representative|inside\s*sales|sales\s*manager|enterprise\s*sales|channel\s*sales)\b/i.test(combinedJobText);
-  if (isJobSales && !isCandidateSeekingSales) return false;
-
-  const isJobLegal = /\b(lawyer|legal\s*counsel|counsel|attorney|paralegal|jurist|juristin|rechtsanwalt|notar|datenschutzbeauftragter|privacy\s*counsel|data\s*privacy\s*lawyer)\b/i.test(combinedJobText);
-  if (isJobLegal && !isCandidateSeekingLegal) return false;
-
-  const isJobHR = /\b(human\s*resources|recruiter|recruiting|talent\s*acquisition|payroll|people\s*operations|hr\s*manager|hr\s*specialist|hr\s*generalist)\b/i.test(combinedJobText);
-  if (isJobHR && !isCandidateSeekingHR) return false;
-
-  const isJobOps = /\b(ohs|ehs|occupational\s*health|safety\s*officer|safety\s*specialist|contract\s*management|contract\s*manager|contracts\s*specialist|procurement|supply\s*chain|logistics|purchasing|facility\s*manager|facility\s*management|workforce\s*optimization|workforce\s*management|customer\s*developer\s*experience|customer\s*experience\s*manager)\b/i.test(combinedJobText);
-  if (isJobOps && !isCandidateSeekingOps) return false;
-
-  if (/\b(pharma|pharmazie|pharmaziepraktikant|apotheke|apotheker|pta|pka|pflege|pfleger|krankenpflege|nursing|nurse|dental|dentist|arzt|ärztin|medical\s*doctor|physician|therapist|hebamme|office\s*assistant|receptionist|patient\s*care|data\s*entry|clerk|cashier|cook|barista|driver|fahrer|lagerist|warehouse|schlosser|handwerker|cleaner|reinigungskraft|security\s*guard|sicherheitsdienst|waiter|waitress|kellner|bäckerei|verkäufer|verkäuferin)\b/i.test(combinedJobText)) {
-    return false;
-  }
-
-  // Academic mode check
-  if (searchMode === "phd" || searchMode === "postdoc" || searchMode === "academic_all") {
-    const isAcademicOrResearch =
-      /\b(phd|doctoral|doktorand|postdoc|postdoctoral|research|researcher|fellow|scientist|university|universität|institute|eth|wur|wageningen|tum|slu|dlr|esa|cern|forest|forestry|ecology|remote\s*sensing|gis|earth\s*observation|biodiversity|climate|modelling)\b/i.test(
-        combinedJobText
-      );
-    if (isAcademicOrResearch) return true;
-  }
-
-  // Universal Domain & Specialty Relevance Check
-  const isEODomain = /earth\s*observation|remote\s*sensing|gis|geospatial|satellite|sar|sentinel|landsat|gdal|geodata|photogrammetry|space|forest|forestry/i.test(queryContext);
-  if (isEODomain) {
-    const isEORelatedJob = /\b(earth\s*observation|remote\s*sensing|gis|geospatial|satellite|sar|sentinel|landsat|gdal|rasterio|geodata|spatial|photogrammetry|cartography|mapping|space|orbit|planetary|geodesy|qgis|arcgis|esri|mapbox|carto|planet|up42|liveeo|ororatech|overstory|sylvera|watershed|pix4d|tanso|eomap|iceye|spire|kayrros|satellogic|maxar|esa|dlr|cern|sgs|blacksky|capella|pixxel|planetek|telespazio|fugro|woolpert|nv5|gaf|orbica|forest|forestry|ecology|environmental|biomass|lidar|canopy|climate|carbon|vegetation|wildfire|thermal|drone|uav|biodiversity|sustainability)\b/i.test(combinedJobText);
-    if (!isEORelatedJob) {
-      return false;
-    }
-  }
-
-  const substantiveUserTokens = queryContext
-    .replace(/[^\w\sа-яё-]/gi, " ")
-    .split(/\s+/)
-    .filter((w) => w.length > 2 && !GENERIC_STOP_WORDS.has(w));
-
-  if (substantiveUserTokens.length > 0 && !isEODomain) {
-    const hasOverlap = substantiveUserTokens.some((tok) => combinedJobText.includes(tok));
-    if (!hasOverlap) {
-      const isGenericTech = /\b(software|developer|engineer|fullstack|frontend|backend|devops|data|analyst|architect|qa|programmer|system|scientist|researcher)\b/i.test(title);
-      if (!isGenericTech) {
-        return false;
-      }
-    }
-  }
-
-  const isCandidateModern = !/\b(webmethods|tibco|biztalk|sap\s*abap|siebel|as400|mainframe|cobol)\b/i.test(queryContext);
-  if (isCandidateModern && /\b(webmethods|tibco|biztalk|siebel|as400|mainframe|cobol)\b/i.test(title)) {
-    return false;
-  }
-
-  return true;
+  // Single source of truth: src/utils/relevanceEngine.ts
+  return isUniversallyRelevantJob(
+    { title, keyRequirements: tags, company },
+    { role, keywords, candidateSkills, searchMode }
+  );
 }
 
 function generateRussianMeta(item: {
@@ -374,14 +336,8 @@ function generateRussianMeta(item: {
     locRu = `${item.location} (Швеция)`;
   }
 
-  const visaRu =
-    item.visaSponsorship ||
-    (isRem
-      ? "100% Удаленная работа / Оформление как Contractor или через EOR"
-      : "Визовая поддержка (EU Blue Card / Work Permit) и релокационный пакет");
-
-  const langRu =
-    item.languageRequirements || "Английский язык (Свободный рабочий / B2-C1), местный язык не требуется";
+  const visaRu = item.visaSponsorship || "Не указано в вакансии";
+  const langRu = item.languageRequirements || "Не указано в вакансии";
 
   const reqsRu = (item.keyRequirements || []).map((req) => {
     if (req.toLowerCase().includes("remote")) return "Опыт распределенной удаленной работы";
@@ -480,11 +436,10 @@ const HeadHunterSource: JobSourceAdapter = {
 
       if (matched.length === 0) return [];
 
-      const deadlineDate = new Date(Date.now() + 18 * 86400000).toISOString().split("T")[0];
 
       return matched.slice(0, 10).map((item: any, idx: number) => {
         const score = Math.min(98, Math.max(85, 95 - idx * 2));
-        const areaName = item.area?.name || "Казахстан / СНГ";
+        const areaName = item.area?.name || "Не указано";
         const isRemote =
           item.schedule?.id === "remote" ||
           (item.name && item.name.toLowerCase().includes("удален"));
@@ -496,7 +451,7 @@ const HeadHunterSource: JobSourceAdapter = {
           item.alternate_url ||
           (isKazakhstan ? `https://hh.kz/vacancy/${item.id}` : `https://hh.ru/vacancy/${item.id}`);
 
-        let salaryText = "По договоренности";
+        let salaryText = "Не указано";
         if (item.salary) {
           const from = item.salary.from ? item.salary.from.toLocaleString("ru-RU") : "";
           const to = item.salary.to ? item.salary.to.toLocaleString("ru-RU") : "";
@@ -523,30 +478,22 @@ const HeadHunterSource: JobSourceAdapter = {
           id: `hh-${item.id}`,
           title: item.name || ctx.role,
           titleRu: item.name || ctx.role,
-          company: item.employer?.name || "IT Компания",
+          company: item.employer?.name || "Не указана",
           location: `${areaName}${isRemote ? " (Удаленно)" : ""}`,
           locationRu: `${areaName}${isRemote ? " (Удаленно)" : ""}`,
           isRemote,
           workFormat: isRemote ? "remote" : "onsite",
           region: "cis",
-          hasRelocation: true,
-          localLanguageRequired: false,
-          educationLevel: "bachelor",
-          educationLevelRu: "Высшее образование",
-          visaSponsorship: isKazakhstan
-            ? "Официальное оформление в РК / Релокация"
-            : "Официальное трудоустройство",
-          visaSponsorshipRu: isKazakhstan
-            ? "Официальное оформление в РК / Релокация"
-            : "Официальное трудоустройство",
+          visaSponsorship: "",
+          visaSponsorshipRu: "",
           url: directUrl,
-          deadline: deadlineDate,
-          languageRequirements: "Русский (Свободный), Английский (Технический / B2)",
-          languageRequirementsRu: "Русский (Свободный), Английский (Технический / B2)",
+          deadline: "",
+          languageRequirements: "",
+          languageRequirementsRu: "",
           salaryRange: salaryText,
           salaryRangeRu: salaryText,
-          keyRequirements: [ctx.role, "Опыт профильной разработки", "Работа в команде", "Git"],
-          keyRequirementsRu: [ctx.role, "Опыт профильной разработки", "Работа в команде", "Git"],
+          keyRequirements: [],
+          keyRequirementsRu: [],
           matchScore: score,
           matchReason: `Подтвержденная вакансия из HeadHunter (${isKazakhstan ? "hh.kz" : "hh.ru"}) с прямой ссылкой на отклик.`,
           source: isKazakhstan
@@ -591,7 +538,6 @@ const ArbeitnowSource: JobSourceAdapter = {
 
       if (matched.length === 0) return [];
 
-      const deadlineDate = new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0];
 
       return matched.slice(0, 8).map((item: any, idx: number) => {
         const score = Math.min(97, Math.max(84, 90 - idx));
@@ -613,19 +559,19 @@ const ArbeitnowSource: JobSourceAdapter = {
           id: `arbeitnow-${item.slug || idx}`,
           title: item.title || ctx.role,
           titleRu: `${item.title || ctx.role} (${item.company_name})`,
-          company: item.company_name || "European Employer",
-          location: item.location || (item.remote ? "Remote (Europe)" : "Europe"),
+          company: item.company_name || "Не указана",
+          location: item.location || (item.remote ? "Remote (Europe)" : "Не указано"),
           locationRu: metaRu.locationRu,
           isRemote: Boolean(item.remote),
           workFormat: item.remote ? "remote" : "onsite",
-          visaSponsorship: "EU Work Permit / Relocation Support",
+          visaSponsorship: "",
           visaSponsorshipRu: metaRu.visaSponsorshipRu,
           url: item.url || "https://www.arbeitnow.com/jobs",
-          deadline: deadlineDate,
-          languageRequirements: "English (Fluent / Professional)",
+          deadline: "",
+          languageRequirements: "",
           languageRequirementsRu: metaRu.languageRequirementsRu,
-          salaryRange: "€65,000 - €95,000 / yr",
-          salaryRangeRu: "€65,000 - €95,000 / год",
+          salaryRange: "",
+          salaryRangeRu: "",
           keyRequirements: tags,
           keyRequirementsRu: metaRu.keyRequirementsRu,
           matchScore: score,
@@ -676,7 +622,6 @@ const RemotiveSource: JobSourceAdapter = {
 
       if (matched.length === 0) return [];
 
-      const deadlineDate = new Date(Date.now() + 25 * 86400000).toISOString().split("T")[0];
 
       return matched.slice(0, 6).map((job: any, idx: number) => {
         const score = Math.min(96, Math.max(82, 88 - idx));
@@ -703,14 +648,14 @@ const RemotiveSource: JobSourceAdapter = {
           locationRu: metaRu.locationRu,
           isRemote: true,
           workFormat: "remote",
-          visaSponsorship: "100% Worldwide Remote / Contractor",
+          visaSponsorship: "",
           visaSponsorshipRu: metaRu.visaSponsorshipRu,
           url: job.url || "https://remotive.com",
-          deadline: deadlineDate,
-          languageRequirements: "English (Fluent) - Remote-First",
+          deadline: "",
+          languageRequirements: "",
           languageRequirementsRu: metaRu.languageRequirementsRu,
-          salaryRange: job.salary || "$90,000 - $140,000 / yr",
-          salaryRangeRu: job.salary || "$90,000 - $140,000 / год",
+          salaryRange: job.salary || "",
+          salaryRangeRu: job.salary || "",
           keyRequirements: tags,
           keyRequirementsRu: metaRu.keyRequirementsRu,
           matchScore: score,
@@ -754,7 +699,6 @@ const JobicySource: JobSourceAdapter = {
 
       if (matched.length === 0) return [];
 
-      const deadlineDate = new Date(Date.now() + 20 * 86400000).toISOString().split("T")[0];
 
       return matched.slice(0, 6).map((j: any, idx: number) => {
         const score = Math.min(95, Math.max(81, 87 - idx));
@@ -772,23 +716,23 @@ const JobicySource: JobSourceAdapter = {
           id: `jobicy-${j.id || idx}`,
           title: j.jobTitle || ctx.role,
           titleRu: `${j.jobTitle || ctx.role} (Удаленно)`,
-          company: j.companyName || "International Company",
+          company: j.companyName || "Не указана",
           location: j.jobGeo || "Remote (Global)",
           locationRu: metaRu.locationRu,
           isRemote: true,
           workFormat: "remote",
-          visaSponsorship: "Global Remote",
+          visaSponsorship: "",
           visaSponsorshipRu: metaRu.visaSponsorshipRu,
           url: j.url || "https://jobicy.com",
-          deadline: deadlineDate,
-          languageRequirements: "English (Fluent)",
+          deadline: "",
+          languageRequirements: "",
           languageRequirementsRu: metaRu.languageRequirementsRu,
           salaryRange: j.annualSalaryMin
             ? `$${j.annualSalaryMin} - $${j.annualSalaryMax} / yr`
-            : "По договоренности",
+            : "",
           salaryRangeRu: j.annualSalaryMin
             ? `$${j.annualSalaryMin} - $${j.annualSalaryMax} / год`
-            : "По договоренности",
+            : "",
           keyRequirements: tags,
           keyRequirementsRu: metaRu.keyRequirementsRu,
           matchScore: score,
@@ -835,7 +779,6 @@ const RemoteOKSource: JobSourceAdapter = {
 
       if (matched.length === 0) return [];
 
-      const deadlineDate = new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0];
 
       return matched.slice(0, 6).map((j: any, idx: number) => {
         const tags = Array.isArray(j.tags) && j.tags.length > 0 ? j.tags.slice(0, 5) : [ctx.role, "Remote"];
@@ -851,17 +794,17 @@ const RemoteOKSource: JobSourceAdapter = {
           id: `remoteok-${j.id || idx}`,
           title: j.position,
           titleRu: `${j.position} (Удаленно)`,
-          company: j.company || "Remote Tech",
+          company: j.company || "Не указана",
           location: j.location || "Remote (Worldwide)",
           locationRu: j.location || "Удаленно по всему миру",
           isRemote: true,
           workFormat: "remote",
-          visaSponsorship: "100% Remote Worldwide",
-          visaSponsorshipRu: "100% Удаленная работа по всему миру",
+          visaSponsorship: "",
+          visaSponsorshipRu: "",
           url: j.url,
-          deadline: deadlineDate,
-          languageRequirements: "English (Fluent)",
-          languageRequirementsRu: "Английский (Свободный)",
+          deadline: "",
+          languageRequirements: "",
+          languageRequirementsRu: "",
           salaryRange: salary,
           salaryRangeRu: salary,
           keyRequirements: tags,
@@ -944,18 +887,16 @@ const ArbetsformedlingenSource: JobSourceAdapter = {
           isRemote: Boolean(hit.remote_work),
           workFormat: hit.remote_work ? "hybrid" : "onsite",
           region: "europe",
-          hasRelocation: true,
-          localLanguageRequired: false,
-          visaSponsorship: "EU/Swedish Work & Residence Permit eligible",
-          visaSponsorshipRu: "Поддержка рабочего/исследовательского ВНЖ Швеции",
+          visaSponsorship: "",
+          visaSponsorshipRu: "",
           url: directUrl,
           deadline,
-          languageRequirements: "English (Professional / Academic)",
-          languageRequirementsRu: "Английский (Профессиональный / Академический)",
-          salaryRange: hit.salary_description || "По шведской тарифной сетке (SEK)",
-          salaryRangeRu: hit.salary_description || "По шведской тарифной сетке (SEK)",
-          keyRequirements: [ctx.role, hit.occupation?.label || "Research & Engineering", "English"].filter(Boolean),
-          keyRequirementsRu: [ctx.role, hit.occupation?.label || "Исследования и разработка", "Английский язык"].filter(Boolean),
+          languageRequirements: "",
+          languageRequirementsRu: "",
+          salaryRange: hit.salary_description || "",
+          salaryRangeRu: hit.salary_description || "",
+          keyRequirements: [],
+          keyRequirementsRu: [],
           matchScore: Math.min(95, Math.max(83, 91 - idx)),
           matchReason: `Официальная вакансия из государственного реестра Швеции (JobTech / Platsbanken) в ${hit.employer?.name}.`,
           source: "Arbetsförmedlingen SE (Live Gov API)",
@@ -1037,7 +978,7 @@ const EuraxessSource: JobSourceAdapter = {
         const deadlineMatch = block.match(/<time datetime="([^"]+)"/i);
         const deadline = deadlineMatch
           ? deadlineMatch[1].split("T")[0]
-          : new Date(Date.now() + 28 * 86400000).toISOString().split("T")[0];
+          : "";
 
         const profileMatch = block.match(/aria-label="Filter by ([^"]+Researcher[^"]*)"/i);
         const profileLabel = profileMatch ? profileMatch[1] : "";
@@ -1063,19 +1004,17 @@ const EuraxessSource: JobSourceAdapter = {
           isRemote: false,
           workFormat: "onsite",
           region: "europe",
-          hasRelocation: true,
-          localLanguageRequired: false,
           positionType: posType,
-          visaSponsorship: "EU Scientific Visa (Hosting Agreement) & Relocation",
-          visaSponsorshipRu: "Научная виза ЕС (Hosting Agreement) и релокация",
+          visaSponsorship: "",
+          visaSponsorshipRu: "",
           url: directUrl,
           deadline,
-          languageRequirements: "English (Academic C1)",
-          languageRequirementsRu: "Английский (Академический C1)",
-          salaryRange: "100% Funded EU / National Research Scale",
-          salaryRangeRu: "100% финансирование по научной ставке ЕС",
-          keyRequirements: [ctx.role, profileLabel || "Scientific Research", "English"].filter(Boolean),
-          keyRequirementsRu: [ctx.role, profileLabel || "Научные исследования", "Английский язык"].filter(Boolean),
+          languageRequirements: "",
+          languageRequirementsRu: "",
+          salaryRange: "",
+          salaryRangeRu: "",
+          keyRequirements: [],
+          keyRequirementsRu: [],
           matchScore: Math.min(97, 94 - i),
           matchReason: `Подтвержденная научная/исследовательская вакансия с официального портала Еврокомиссии EURAXESS (${company}).`,
           source: "EURAXESS (EU Research Direct Link)",
@@ -1098,7 +1037,6 @@ const GreenhouseATSSource: JobSourceAdapter = {
   name: "Greenhouse ATS (Planet Labs, BlackSky, Stripe, GitLab, Cloudflare)",
   async search(ctx: SearchQueryContext): Promise<any[]> {
     try {
-      const deadlineDate = new Date(Date.now() + 24 * 86400000).toISOString().split("T")[0];
       const isEO = /earth\s*observation|remote\s*sensing|gis|geospatial|satellite|sar|sentinel|forest|forestry/i.test(
         `${ctx.role} ${ctx.keywords} ${ctx.candidateSkills}`
       );
@@ -1148,16 +1086,16 @@ const GreenhouseATSSource: JobSourceAdapter = {
               locationRu: j.location?.name || b.loc,
               isRemote: /remote|anywhere/i.test(j.location?.name || ""),
               workFormat: /remote/i.test(j.location?.name || "") ? "remote" : "hybrid",
-              visaSponsorship: "Visa Sponsorship / Global Hiring",
-              visaSponsorshipRu: "Визовая поддержка / Глобальный найм",
+              visaSponsorship: "",
+              visaSponsorshipRu: "",
               url: j.absolute_url || `https://boards.greenhouse.io/${b.token}`,
-              deadline: deadlineDate,
-              languageRequirements: "English (Fluent)",
-              languageRequirementsRu: "Английский (Свободный)",
-              salaryRange: "Competitive + Equity",
-              salaryRangeRu: "Конкурентная + опционы",
-              keyRequirements: [ctx.role, b.name, "Cloud / Python / TypeScript"],
-              keyRequirementsRu: [ctx.role, b.name, "Cloud / Python / TypeScript"],
+              deadline: "",
+              languageRequirements: "",
+              languageRequirementsRu: "",
+              salaryRange: "",
+              salaryRangeRu: "",
+              keyRequirements: [],
+              keyRequirementsRu: [],
               matchScore: 95 - i,
               matchReason: `Прямая вакансия из официального Greenhouse ATS компании ${b.name}.`,
               source: `Greenhouse ATS (${b.name})`,
@@ -1185,7 +1123,6 @@ const AshbyATSSource: JobSourceAdapter = {
   name: "Ashby ATS (Overstory, Sylvera, Watershed, Supabase, Linear)",
   async search(ctx: SearchQueryContext): Promise<any[]> {
     try {
-      const deadlineDate = new Date(Date.now() + 24 * 86400000).toISOString().split("T")[0];
       const boards = [
         { token: "overstory", name: "Overstory", loc: "Amsterdam / Europe / Remote", domain: "Satellite Forestry & Vegetation AI" },
         { token: "sylvera", name: "Sylvera", loc: "London / Europe / Hybrid", domain: "Forest Carbon & Earth Observation" },
@@ -1230,16 +1167,16 @@ const AshbyATSSource: JobSourceAdapter = {
                 locationRu: j.location || b.loc,
                 isRemote: isRem,
                 workFormat: isRem ? "remote" : "hybrid",
-                visaSponsorship: "Global Remote / Visa Support",
-                visaSponsorshipRu: "Удаленная работа / Визовая поддержка",
+                visaSponsorship: "",
+                visaSponsorshipRu: "",
                 url: j.jobUrl || `https://jobs.ashbyhq.com/${b.token}/${j.id}`,
-                deadline: deadlineDate,
-                languageRequirements: "English (Fluent)",
-                languageRequirementsRu: "Английский (Свободный)",
-                salaryRange: "Competitive + Equity",
-                salaryRangeRu: "Конкурентная + опционы",
-                keyRequirements: [ctx.role, b.domain, j.department || "Engineering"].filter(Boolean),
-                keyRequirementsRu: [ctx.role, b.domain, j.department || "Разработка"].filter(Boolean),
+                deadline: "",
+                languageRequirements: "",
+                languageRequirementsRu: "",
+                salaryRange: "",
+                salaryRangeRu: "",
+                keyRequirements: [],
+                keyRequirementsRu: [],
                 matchScore: 96 - i,
                 matchReason: `Прямая вакансия из официального Ashby ATS компании ${b.name} (${b.domain}).`,
                 source: `Ashby ATS (${b.name})`,
@@ -1268,7 +1205,6 @@ const PersonioATSSource: JobSourceAdapter = {
   name: "Personio XML ATS (LiveEO, OroraTech, Tanso — Germany DACH)",
   async search(ctx: SearchQueryContext): Promise<any[]> {
     try {
-      const deadlineDate = new Date(Date.now() + 25 * 86400000).toISOString().split("T")[0];
       const feeds = [
         {
           slug: "liveeo-gmbh",
@@ -1348,18 +1284,16 @@ const PersonioATSSource: JobSourceAdapter = {
               isRemote: isRem,
               workFormat: isRem ? "remote" : "hybrid",
               region: "europe",
-              hasRelocation: true,
-              localLanguageRequired: false,
-              visaSponsorship: "EU Blue Card & Relocation to Germany",
-              visaSponsorshipRu: "EU Blue Card и релокация в Германию",
+              visaSponsorship: "",
+              visaSponsorshipRu: "",
               url: `https://${f.slug}.jobs.personio.de/job/${id}?language=en`,
-              deadline: deadlineDate,
-              languageRequirements: "English (Company Working Language)",
-              languageRequirementsRu: "Английский (Рабочий язык компании)",
-              salaryRange: "€70,000 - €105,000 / yr",
-              salaryRangeRu: "€70 000 - €105 000 / год",
-              keyRequirements: [ctx.role, f.domain, cleanDept].filter(Boolean),
-              keyRequirementsRu: [ctx.role, f.domain, cleanDept].filter(Boolean),
+              deadline: "",
+              languageRequirements: "",
+              languageRequirementsRu: "",
+              salaryRange: "",
+              salaryRangeRu: "",
+              keyRequirements: [],
+              keyRequirementsRu: [],
               matchScore: 97,
               matchReason: `Прямая вакансия из официального XML-фида Personio немецкой компании ${f.name} (${f.domain}).`,
               source: `Personio ATS (${f.name})`,
@@ -1390,7 +1324,6 @@ const WorkableATSSource: JobSourceAdapter = {
   name: "Workable ATS (Pix4D, ICEYE, Satellogic)",
   async search(ctx: SearchQueryContext): Promise<any[]> {
     try {
-      const deadlineDate = new Date(Date.now() + 24 * 86400000).toISOString().split("T")[0];
       const accounts = [
         { slug: "pix4d", name: "Pix4D", domain: "Photogrammetry, Drone Mapping & 3D GIS", loc: "Lausanne / Berlin / Denver" },
         { slug: "iceye", name: "ICEYE", domain: "SAR Satellite Earth Observation", loc: "Espoo, Finland / Warsaw / Irvine" },
@@ -1431,16 +1364,16 @@ const WorkableATSSource: JobSourceAdapter = {
                 locationRu: locStr,
                 isRemote: isRem,
                 workFormat: isRem ? "remote" : "hybrid",
-                visaSponsorship: "EU Work Permit / Relocation Support",
-                visaSponsorshipRu: "Поддержка рабочей визы и релокации",
+                visaSponsorship: "",
+                visaSponsorshipRu: "",
                 url: j.url || j.shortlink || `https://apply.workable.com/${acc.slug}/j/${j.shortcode}/`,
-                deadline: deadlineDate,
-                languageRequirements: "English (Fluent)",
-                languageRequirementsRu: "Английский (Свободный)",
-                salaryRange: "Competitive European / Global Package",
-                salaryRangeRu: "Конкурентный пакет + бонусы",
-                keyRequirements: [ctx.role, acc.domain, j.department || "Geospatial R&D"].filter(Boolean),
-                keyRequirementsRu: [ctx.role, acc.domain, j.department || "Геоданные и R&D"].filter(Boolean),
+                deadline: "",
+                languageRequirements: "",
+                languageRequirementsRu: "",
+                salaryRange: "",
+                salaryRangeRu: "",
+                keyRequirements: [],
+                keyRequirementsRu: [],
                 matchScore: 95 - i,
                 matchReason: `Прямая вакансия из официального Workable ATS компании ${acc.name} (${acc.domain}).`,
                 source: `Workable ATS (${acc.name})`,
@@ -1469,7 +1402,6 @@ const SmartRecruitersATSSource: JobSourceAdapter = {
   name: "SmartRecruiters API (CERN, SGS Environmental, Bosch)",
   async search(ctx: SearchQueryContext): Promise<any[]> {
     try {
-      const deadlineDate = new Date(Date.now() + 24 * 86400000).toISOString().split("T")[0];
       const allTokens = `${ctx.role} ${ctx.keywords}`
         .toLowerCase()
         .split(/[\s,/\-_():;|]+/)
@@ -1517,16 +1449,16 @@ const SmartRecruitersATSSource: JobSourceAdapter = {
                 locationRu: loc,
                 isRemote: isRem,
                 workFormat: isRem ? "remote" : item.location?.hybrid ? "hybrid" : "onsite",
-                visaSponsorship: "International Relocation & Permit Support",
-                visaSponsorshipRu: "Международная релокация и визовая поддержка",
+                visaSponsorship: "",
+                visaSponsorshipRu: "",
                 url: `https://jobs.smartrecruiters.com/${item.company?.identifier || c.id}/${item.id}`,
-                deadline: deadlineDate,
-                languageRequirements: "English (Fluent)",
-                languageRequirementsRu: "Английский (Свободный)",
-                salaryRange: "Competitive International Scale",
-                salaryRangeRu: "Международная тарифная сетка",
-                keyRequirements: [ctx.role, item.function?.label || "Research & Engineering", item.department?.label || c.name].filter(Boolean),
-                keyRequirementsRu: [ctx.role, item.function?.label || "Исследования и инженерия", item.department?.label || c.name].filter(Boolean),
+                deadline: "",
+                languageRequirements: "",
+                languageRequirementsRu: "",
+                salaryRange: "",
+                salaryRangeRu: "",
+                keyRequirements: [],
+                keyRequirementsRu: [],
                 matchScore: 93 - i,
                 matchReason: `Прямая вакансия из официального SmartRecruiters API организации ${c.name}.`,
                 source: `SmartRecruiters ATS (${c.name})`,
@@ -1555,7 +1487,6 @@ const LeverAndRecruiteeSource: JobSourceAdapter = {
   name: "Lever & Recruitee ATS (Palantir, Channable EU)",
   async search(ctx: SearchQueryContext): Promise<any[]> {
     try {
-      const deadlineDate = new Date(Date.now() + 23 * 86400000).toISOString().split("T")[0];
       const results: any[] = [];
 
       // 1. Lever: Palantir (Geospatial / Foundry / AI)
@@ -1590,16 +1521,16 @@ const LeverAndRecruiteeSource: JobSourceAdapter = {
                 locationRu: j.categories?.location || "Лондон / Европа / США",
                 isRemote: /remote/i.test(j.workplaceType || ""),
                 workFormat: /remote/i.test(j.workplaceType || "") ? "remote" : "hybrid",
-                visaSponsorship: "Visa Sponsorship Available",
-                visaSponsorshipRu: "Визовая поддержка предоставляется",
+                visaSponsorship: "",
+                visaSponsorshipRu: "",
                 url: j.hostedUrl || "https://jobs.lever.co/palantir",
-                deadline: deadlineDate,
-                languageRequirements: "English (Fluent)",
-                languageRequirementsRu: "Английский (Свободный)",
-                salaryRange: "Competitive + Equity",
-                salaryRangeRu: "Конкурентная + опционы",
-                keyRequirements: [ctx.role, j.categories?.team || "Data & Geospatial", "Python / TypeScript"],
-                keyRequirementsRu: [ctx.role, j.categories?.team || "Данные и Гео-ИИ", "Python / TypeScript"],
+                deadline: "",
+                languageRequirements: "",
+                languageRequirementsRu: "",
+                salaryRange: "",
+                salaryRangeRu: "",
+                keyRequirements: [],
+                keyRequirementsRu: [],
                 matchScore: 92,
                 matchReason: "Прямая вакансия из официального Lever ATS компании Palantir Technologies.",
                 source: "Lever ATS (Palantir)",
@@ -1645,16 +1576,16 @@ const LeverAndRecruiteeSource: JobSourceAdapter = {
                 locationRu: o.location || "Утрехт, Нидерланды",
                 isRemote: Boolean(o.remote),
                 workFormat: o.remote ? "remote" : "hybrid",
-                visaSponsorship: "Dutch Highly Skilled Migrant Visa Sponsorship",
-                visaSponsorshipRu: "Визовая поддержка в Нидерландах (Highly Skilled Migrant)",
+                visaSponsorship: "",
+                visaSponsorshipRu: "",
                 url: o.careers_url || "https://jobs.channable.com",
-                deadline: deadlineDate,
-                languageRequirements: "English (Fluent)",
-                languageRequirementsRu: "Английский (Свободный)",
-                salaryRange: "€65,000 - €95,000 / yr",
-                salaryRangeRu: "€65 000 - €95 000 / год",
-                keyRequirements: [ctx.role, o.department || "Engineering", "Python / Cloud"],
-                keyRequirementsRu: [ctx.role, o.department || "Разработка", "Python / Cloud"],
+                deadline: "",
+                languageRequirements: "",
+                languageRequirementsRu: "",
+                salaryRange: "",
+                salaryRangeRu: "",
+                keyRequirements: [],
+                keyRequirementsRu: [],
                 matchScore: 90,
                 matchReason: "Прямая вакансия из публичного Recruitee ATS (Нидерланды).",
                 source: "Recruitee ATS (Channable)",
@@ -1682,7 +1613,6 @@ const HimalayasAndMuseSource: JobSourceAdapter = {
   name: "Himalayas & The Muse Open APIs",
   async search(ctx: SearchQueryContext): Promise<any[]> {
     try {
-      const deadlineDate = new Date(Date.now() + 22 * 86400000).toISOString().split("T")[0];
       const results: any[] = [];
 
       // 1. Himalayas API
@@ -1723,16 +1653,16 @@ const HimalayasAndMuseSource: JobSourceAdapter = {
                 locationRu: "Удаленно (Международная команда)",
                 isRemote: true,
                 workFormat: "remote",
-                visaSponsorship: "Global Remote",
-                visaSponsorshipRu: "100% Удаленная работа",
+                visaSponsorship: "",
+                visaSponsorshipRu: "",
                 url: j.applicationLink || j.guid || "https://himalayas.app/jobs",
-                deadline: deadlineDate,
-                languageRequirements: "English (Fluent)",
-                languageRequirementsRu: "Английский (Свободный)",
+                deadline: "",
+                languageRequirements: "",
+                languageRequirementsRu: "",
                 salaryRange: salary,
                 salaryRangeRu: salary,
-                keyRequirements: [ctx.role, ...(Array.isArray(j.categories) ? j.categories.slice(0, 3) : ["Remote"])],
-                keyRequirementsRu: [ctx.role, ...(Array.isArray(j.categories) ? j.categories.slice(0, 3) : ["Удаленно"])],
+                keyRequirements: [],
+                keyRequirementsRu: [],
                 matchScore: 89,
                 matchReason: `Подтвержденная вакансия из открытого API Himalayas от компании ${j.companyName}.`,
                 source: "Himalayas (Live Direct Link)",
@@ -1784,16 +1714,16 @@ const HimalayasAndMuseSource: JobSourceAdapter = {
                 locationRu: locName,
                 isRemote: isRem,
                 workFormat: isRem ? "remote" : "hybrid",
-                visaSponsorship: "International Hiring",
-                visaSponsorshipRu: "Международный найм",
+                visaSponsorship: "",
+                visaSponsorshipRu: "",
                 url: j.refs?.landing_page || "https://www.themuse.com/jobs",
-                deadline: deadlineDate,
-                languageRequirements: "English (Fluent)",
-                languageRequirementsRu: "Английский (Свободный)",
-                salaryRange: "Competitive Market Salary",
-                salaryRangeRu: "Рыночная зарплата",
-                keyRequirements: [ctx.role, ...(j.categories || []).map((c: any) => c.name).slice(0, 2)],
-                keyRequirementsRu: [ctx.role, ...(j.categories || []).map((c: any) => c.name).slice(0, 2)],
+                deadline: "",
+                languageRequirements: "",
+                languageRequirementsRu: "",
+                salaryRange: "",
+                salaryRangeRu: "",
+                keyRequirements: [],
+                keyRequirementsRu: [],
                 matchScore: 88,
                 matchReason: `Подтвержденная вакансия из публичного API The Muse (${j.company?.name}).`,
                 source: "The Muse (Live Direct Link)",
@@ -1851,15 +1781,15 @@ const USAJobsSource: JobSourceAdapter = {
           isRemote: false,
           workFormat: "onsite",
           url: d.PositionURI || "https://www.usajobs.gov",
-          deadline: d.ApplicationCloseDate ? String(d.ApplicationCloseDate).split("T")[0] : "2026-12-01",
-          languageRequirements: "English (Fluent)",
-          languageRequirementsRu: "Английский (Свободный)",
+          deadline: d.ApplicationCloseDate ? String(d.ApplicationCloseDate).split("T")[0] : "",
+          languageRequirements: "",
+          languageRequirementsRu: "",
           salaryRange: d.PositionRemuneration?.[0]
             ? `$${d.PositionRemuneration[0].MinimumRange} - $${d.PositionRemuneration[0].MaximumRange}`
             : "Federal GS Scale",
-          salaryRangeRu: "Федеральная шкала США (GS)",
-          keyRequirements: [ctx.role, "Scientific & Federal Research"],
-          keyRequirementsRu: [ctx.role, "Государственные и научные исследования"],
+          salaryRangeRu: "",
+          keyRequirements: [],
+          keyRequirementsRu: [],
           matchScore: 91 - i,
           matchReason: `Официальная вакансия из государственного API USAJobs (${d.OrganizationName}).`,
           source: "USAJobs Gov API",
@@ -2256,24 +2186,6 @@ app.post("/api/vacancies/search", async (req, res) => {
       ? searchMode
       : "jobs";
 
-    const workFormatInstruction =
-      workFormat === "remote"
-        ? "CRITICAL: The user wants ONLY 100% Remote positions. Set isRemote=true and workFormat='remote'."
-        : workFormat === "onsite"
-        ? "CRITICAL: The user wants ONLY On-Site positions. Set isRemote=false and workFormat='onsite'."
-        : workFormat === "hybrid"
-        ? "CRITICAL: The user wants ONLY Hybrid positions. Set isRemote=false and workFormat='hybrid'."
-        : "Provide a variety of Remote, On-Site, and Hybrid positions matching the location criteria.";
-
-    const academicInstruction =
-      mode === "phd"
-        ? "ACADEMIC MODE = PhD: Return ONLY Doctoral / PhD Candidate positions at recognized universities and research institutes (e.g., ETH Zurich, Wageningen University, TU Munich, SLU Sweden, University of Helsinki, Max Planck, DLR, ESA, Helmholtz, EFI). Populate positionType='phd'."
-        : mode === "postdoc"
-        ? "ACADEMIC MODE = Postdoc: Return ONLY Postdoctoral Researcher / Fellow positions at recognized universities and research institutes (e.g., ETH Zurich, Wageningen University, DLR, ESA, Max Planck, TUM, SLU, IIASA, UFZ). Populate positionType='postdoc'."
-        : mode === "academic_all"
-        ? "ACADEMIC MODE = All Academic: Return PhD, Postdoctoral, and Research Scientist positions at universities and research institutes. Populate positionType='phd', 'postdoc', or 'researcher'."
-        : "COMMERCIAL MODE = Jobs: Exclude postdoc positions. Focus on industry engineering, GIS/EO, R&D, and tech positions.";
-
     const searchContext: SearchQueryContext = {
       role,
       keywords: additionalKeywords,
@@ -2283,108 +2195,21 @@ app.post("/api/vacancies/search", async (req, res) => {
       searchMode: mode,
     };
 
-    // 1. Parallel execution of all 7 unified JobSource adapters
+    // 1. Parallel execution of the selected job source adapters (all by default)
+    const requestedSourceIds = Array.isArray(targetSources)
+      ? targetSources.filter((id: unknown): id is string => typeof id === "string")
+      : [];
+    const sourcesToQuery =
+      requestedSourceIds.length > 0
+        ? ALL_LIVE_SOURCES.filter((adapter) => requestedSourceIds.includes(adapter.id))
+        : ALL_LIVE_SOURCES;
+
     const liveFetchPromise = Promise.allSettled(
-      ALL_LIVE_SOURCES.map((adapter) => adapter.search(searchContext))
+      sourcesToQuery.map((adapter) => adapter.search(searchContext))
     );
 
-    // 2. Gemini Specialized Domain & Academic Aggregator (strictly whitelisted portals)
-    const prompt = `You are an expert international job & academic research aggregator search engine.
-Current Date: ${currentDate}.
-
-Target Query:
-- Search Mode: ${mode} (${academicInstruction})
-- Role/Title: ${role}
-- Locations: ${locations}
-- Format: ${workFormat} (${workFormatInstruction})
-- Experience: ${experienceLevel}
-- Candidate Skills: ${candidateSkills || "Tech & Research background"}
-- Keywords: ${additionalKeywords}
-${includeKeywords ? `- Must Include Keywords: ${includeKeywords}` : ""}
-${excludeKeywords ? `- Must Exclude Keywords: ${excludeKeywords}` : ""}
-- Target Sources: ${targetSources && targetSources.length > 0 ? targetSources.join(", ") : "Direct Portals, Lever, Greenhouse, ETH Zurich, Wageningen, DLR, ESA, HeadHunter"}
-- Custom Filters: ${customFilters}
-
-Aggregator Requirements:
-1. Generate 10 to 14 REALISTIC, HIGH-ACCURACY distinct ${mode === "jobs" ? "job vacancies" : "academic PhD/Postdoc/Research positions"} matching the role and domain.
-2. REGIONAL & INSTITUTIONAL HEURISTICS:
-   - If Academic Mode (phd / postdoc / academic_all), use REAL prominent universities & research centers with verified portals: ETH Zurich (jobs.ethz.ch), Wageningen University (wur.nl), TU Munich (portal.mytum.de), SLU Sweden (slu.se), University of Helsinki (helsinki.fi), DLR (dlr.de), ESA (jobs.esa.int), Max Planck (mpg.de), Fraunhofer (jobs.fraunhofer.de), IIASA (iiasa.ac.at), EFI (efi.int), EURAXESS (euraxess.ec.europa.eu).
-   - If Commercial Mode, prioritize Europe, Canada, Asia, CIS, and Global Remote (e.g., LiveEO, UP42, Planet Labs, EOMAP, Spire Global, ICEYE, Kayrros, Sinergise, GHGSat, EarthDaily, MDA Space, Pixxel, Mapbox, Carto, Kaspi.kz, Kolesa Group, GitLab, Stripe, Klarna, Grafana).
-   - CRITICAL: DO NOT include US defense / ITAR restricted / US Security Clearance positions.
-3. STRICT URL INTEGRITY RULES:
-   - The "url" field MUST be a verified careers hub or ATS board from our known institutions/companies. Do NOT invent random deep paths.
-4. TRANSLATION MANDATE:
-   - Provide Russian translations: titleRu, descriptionRu, keyRequirementsRu, locationRu, visaSponsorshipRu, languageRequirementsRu, salaryRangeRu.
-   - Set positionType to one of: "job", "phd", "postdoc", "researcher", "internship".
-
-Return a JSON array conforming to the schema.`;
-
-    const aiPromise = generateContentWithResilience({
-      primaryModel: "gemini-3.8-flash",
-      fallbackModels: ["gemini-3.1-flash-lite"],
-      contents: prompt,
-      config: {
-        systemInstruction:
-          "You are a specialized international recruitment and academic PhD/Postdoc aggregator with bilingual Russian/English capabilities. Return strictly valid JSON array of vacancy objects.",
-        responseMimeType: "application/json",
-        responseSchema: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              id: { type: Type.STRING },
-              title: { type: Type.STRING },
-              titleRu: { type: Type.STRING },
-              company: { type: Type.STRING },
-              location: { type: Type.STRING },
-              locationRu: { type: Type.STRING },
-              isRemote: { type: Type.BOOLEAN },
-              workFormat: { type: Type.STRING },
-              positionType: { type: Type.STRING },
-              visaSponsorship: { type: Type.STRING },
-              visaSponsorshipRu: { type: Type.STRING },
-              url: { type: Type.STRING },
-              deadline: { type: Type.STRING },
-              languageRequirements: { type: Type.STRING },
-              languageRequirementsRu: { type: Type.STRING },
-              salaryRange: { type: Type.STRING },
-              salaryRangeRu: { type: Type.STRING },
-              keyRequirements: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              keyRequirementsRu: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              matchScore: { type: Type.NUMBER },
-              matchReason: { type: Type.STRING },
-              source: { type: Type.STRING },
-              description: { type: Type.STRING },
-              descriptionRu: { type: Type.STRING },
-            },
-            required: [
-              "id",
-              "title",
-              "company",
-              "location",
-              "isRemote",
-              "workFormat",
-              "url",
-              "keyRequirements",
-              "matchScore",
-              "matchReason",
-              "description",
-            ],
-          },
-        },
-      },
-    }).catch((err) => {
-      console.warn("AI aggregator error:", err.message);
-      return null;
-    });
-
-    const [liveResults, aiResponse] = await Promise.all([liveFetchPromise, aiPromise]);
+    // 2. Live sources only. AI never invents vacancies (see research/SOURCES_ANALYSIS.md).
+    const liveResults = await liveFetchPromise;
 
     const aggregatedVacancies: any[] = [];
 
@@ -2393,17 +2218,6 @@ Return a JSON array conforming to the schema.`;
         if (resItem.status === "fulfilled" && Array.isArray(resItem.value)) {
           aggregatedVacancies.push(...resItem.value);
         }
-      }
-    }
-
-    if (aiResponse && aiResponse.text) {
-      try {
-        const parsed = JSON.parse(aiResponse.text);
-        if (Array.isArray(parsed)) {
-          aggregatedVacancies.push(...parsed);
-        }
-      } catch (_e) {
-        console.warn("Failed to parse AI vacancies JSON");
       }
     }
 
@@ -2419,26 +2233,25 @@ Return a JSON array conforming to the schema.`;
         .map((s) => s.trim())
         .filter(Boolean),
       experience: [],
-      education:
-        mode === "postdoc"
-          ? [{ degree: "PhD", institution: "University" }]
-          : [{ degree: "MSc", institution: "University" }],
-      languages: ["English (C1)", "Russian (Native)"],
+      education: [],
+      languages: [],
     };
 
     // Normalize, verify URLs, infer Academic Details & Explainable Match Analysis
     let finalVacancies = aggregatedVacancies.map((v, idx) => {
       const isRem = typeof v.isRemote === "boolean" ? v.isRemote : v.workFormat === "remote";
       const format = v.workFormat || (isRem ? "remote" : "onsite");
-      const cleanTitle = v.title || role;
-      const cleanDesc = v.description || "Подробное описание на странице вакансии.";
-      const cleanReqs = Array.isArray(v.keyRequirements) ? v.keyRequirements : [role, "Teamwork"];
+      const cleanTitle = decodeHtmlEntities(v.title || role);
+      const cleanDesc = decodeHtmlEntities(v.description || "Подробное описание на странице вакансии.");
+      const cleanReqs = (Array.isArray(v.keyRequirements) ? v.keyRequirements : []).map((r: string) =>
+        decodeHtmlEntities(String(r))
+      );
 
       const fallbackRu = generateRussianMeta({
         title: cleanTitle,
         description: cleanDesc,
         keyRequirements: cleanReqs,
-        location: v.location || locations,
+        location: decodeHtmlEntities(v.location || locations),
         isRemote: isRem,
         workFormat: format,
         visaSponsorship: v.visaSponsorship,
@@ -2446,7 +2259,7 @@ Return a JSON array conforming to the schema.`;
       });
 
       const inferred = inferVacancyAttributes({
-        location: v.location || locations,
+        location: decodeHtmlEntities(v.location || locations),
         isRemote: isRem,
         workFormat: format,
         visaSponsorship: v.visaSponsorship,
@@ -2477,9 +2290,9 @@ Return a JSON array conforming to the schema.`;
       const normalizedVacancy: any = {
         id: v.id || `vac-${idx}-${Date.now()}`,
         title: cleanTitle,
-        titleRu: v.titleRu || cleanTitle,
-        company: v.company || "Company",
-        location: v.location || locations,
+        titleRu: decodeHtmlEntities(v.titleRu || cleanTitle),
+        company: decodeHtmlEntities(v.company || "Не указана"),
+        location: decodeHtmlEntities(v.location || locations),
         locationRu: v.locationRu || fallbackRu.locationRu,
         isRemote: isRem,
         workFormat: format,
@@ -2498,19 +2311,18 @@ Return a JSON array conforming to the schema.`;
         visaSponsorshipRu: v.visaSponsorshipRu || fallbackRu.visaSponsorshipRu,
         url: finalUrl,
         urlIsPlaceholder: verified.isPlaceholder,
-        deadline:
-          v.deadline || new Date(Date.now() + 20 * 86400000).toISOString().split("T")[0],
-        languageRequirements: v.languageRequirements || "English / Russian",
+        deadline: v.deadline || "",
+        languageRequirements: v.languageRequirements || "Не указано",
         languageRequirementsRu: v.languageRequirementsRu || fallbackRu.languageRequirementsRu,
-        salaryRange: v.salaryRange || "По договоренности",
-        salaryRangeRu: v.salaryRangeRu || v.salaryRange || "По договоренности",
+        salaryRange: v.salaryRange || "",
+        salaryRangeRu: v.salaryRangeRu || v.salaryRange || "",
         keyRequirements: cleanReqs,
         keyRequirementsRu:
           Array.isArray(v.keyRequirementsRu) && v.keyRequirementsRu.length > 0
             ? v.keyRequirementsRu
             : fallbackRu.keyRequirementsRu,
         matchScore: typeof v.matchScore === "number" ? v.matchScore : 88,
-        matchReason: v.matchReason || "Соответствует требованиям профиля кандидата.",
+        matchReason: v.matchReason || "",
         source: v.source || "Официальный портал карьеры",
         description: cleanDesc,
         descriptionRu: v.descriptionRu || cleanDesc,
