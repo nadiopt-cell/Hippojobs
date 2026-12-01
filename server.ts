@@ -12,6 +12,12 @@ import {
 } from "./src/utils/relevanceEngine";
 import { SearchMode } from "./src/types";
 
+function stripHtml(input: string = ""): string {
+  return decodeHtmlEntities(String(input).replace(/<[^>]+>/g, " "))
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function decodeHtmlEntities(input: string = ""): string {
   return String(input)
     .replace(/&nbsp;/gi, " ")
@@ -476,6 +482,7 @@ const HeadHunterSource: JobSourceAdapter = {
 
         return {
           id: `hh-${item.id}`,
+          tags: [],
           title: item.name || ctx.role,
           titleRu: item.name || ctx.role,
           company: item.employer?.name || "Не указана",
@@ -494,7 +501,7 @@ const HeadHunterSource: JobSourceAdapter = {
           salaryRangeRu: salaryText,
           keyRequirements: [],
           keyRequirementsRu: [],
-          matchScore: score,
+          matchScore: 0,
           matchReason: `Подтвержденная вакансия из HeadHunter (${isKazakhstan ? "hh.kz" : "hh.ru"}) с прямой ссылкой на отклик.`,
           source: isKazakhstan
             ? "HeadHunter (hh.kz - Прямая ссылка)"
@@ -542,7 +549,7 @@ const ArbeitnowSource: JobSourceAdapter = {
       return matched.slice(0, 8).map((item: any, idx: number) => {
         const score = Math.min(97, Math.max(84, 90 - idx));
         const cleanDesc = item.description
-          ? item.description.replace(/<[^>]*>?/gm, "").slice(0, 380) + "..."
+          ? item.description.replace(/<[^>]*>?/gm, "").slice(0, 1200) + "..."
           : "Active opening in Europe.";
         const tags =
           item.tags && item.tags.length > 0 ? item.tags.slice(0, 5) : [ctx.role, "Engineering"];
@@ -557,6 +564,7 @@ const ArbeitnowSource: JobSourceAdapter = {
 
         return {
           id: `arbeitnow-${item.slug || idx}`,
+          tags: tags,
           title: item.title || ctx.role,
           titleRu: `${item.title || ctx.role} (${item.company_name})`,
           company: item.company_name || "Не указана",
@@ -574,11 +582,10 @@ const ArbeitnowSource: JobSourceAdapter = {
           salaryRangeRu: "",
           keyRequirements: tags,
           keyRequirementsRu: metaRu.keyRequirementsRu,
-          matchScore: score,
+          matchScore: 0,
           matchReason: `Прямой отклик через Arbeitnow (${item.company_name}) с подтвержденным соответствием стека.`,
           source: "Arbeitnow (Live Direct Link)",
           description: cleanDesc,
-          descriptionRu: cleanDesc,
         };
       });
     } catch (err: any) {
@@ -626,7 +633,7 @@ const RemotiveSource: JobSourceAdapter = {
       return matched.slice(0, 6).map((job: any, idx: number) => {
         const score = Math.min(96, Math.max(82, 88 - idx));
         const cleanDesc = job.description
-          ? job.description.replace(/<[^>]*>?/gm, "").slice(0, 380) + "..."
+          ? job.description.replace(/<[^>]*>?/gm, "").slice(0, 1200) + "..."
           : "Remote global vacancy.";
         const tags =
           job.tags && job.tags.length > 0 ? job.tags.slice(0, 5) : [ctx.role, "Remote Work"];
@@ -641,9 +648,10 @@ const RemotiveSource: JobSourceAdapter = {
 
         return {
           id: `remotive-${job.id || idx}`,
+          tags: Array.isArray(job.tags) ? job.tags : [],
           title: job.title || ctx.role,
           titleRu: `${job.title || ctx.role} (Удаленно)`,
-          company: job.company_name || "Global Tech",
+          company: job.company_name || "Не указана",
           location: job.candidate_required_location || "Remote (Worldwide)",
           locationRu: metaRu.locationRu,
           isRemote: true,
@@ -658,11 +666,10 @@ const RemotiveSource: JobSourceAdapter = {
           salaryRangeRu: job.salary || "",
           keyRequirements: tags,
           keyRequirementsRu: metaRu.keyRequirementsRu,
-          matchScore: score,
+          matchScore: 0,
           matchReason: `Подтвержденная 100% удаленная позиция из реестра Remotive от ${job.company_name}.`,
           source: "Remotive (Live Direct Link)",
           description: cleanDesc,
-          descriptionRu: cleanDesc,
         };
       });
     } catch (err: any) {
@@ -714,6 +721,7 @@ const JobicySource: JobSourceAdapter = {
 
         return {
           id: `jobicy-${j.id || idx}`,
+          tags: [...(Array.isArray(j.jobIndustry) ? j.jobIndustry : []), ...(Array.isArray(j.jobType) ? j.jobType : [])],
           title: j.jobTitle || ctx.role,
           titleRu: `${j.jobTitle || ctx.role} (Удаленно)`,
           company: j.companyName || "Не указана",
@@ -735,11 +743,10 @@ const JobicySource: JobSourceAdapter = {
             : "",
           keyRequirements: tags,
           keyRequirementsRu: metaRu.keyRequirementsRu,
-          matchScore: score,
+          matchScore: 0,
           matchReason: `Актуальная позиция с прямой ссылкой на Jobicy от ${j.companyName}.`,
           source: "Jobicy (Live Direct Link)",
           description: j.jobExcerpt || "Open remote position with direct apply link.",
-          descriptionRu: j.jobExcerpt || "Удаленная позиция с прямой ссылкой на отклик.",
         };
       });
     } catch (err: any) {
@@ -783,15 +790,16 @@ const RemoteOKSource: JobSourceAdapter = {
       return matched.slice(0, 6).map((j: any, idx: number) => {
         const tags = Array.isArray(j.tags) && j.tags.length > 0 ? j.tags.slice(0, 5) : [ctx.role, "Remote"];
         const cleanDesc = j.description
-          ? String(j.description).replace(/<[^>]*>?/gm, "").slice(0, 380) + "..."
+          ? String(j.description).replace(/<[^>]*>?/gm, "").slice(0, 1200) + "..."
           : `Remote opening at ${j.company}.`;
         const salary =
           j.salary_min && j.salary_max
             ? `$${Number(j.salary_min).toLocaleString()} - $${Number(j.salary_max).toLocaleString()} / yr`
-            : "По договоренности";
+            : "";
 
         return {
           id: `remoteok-${j.id || idx}`,
+          tags: Array.isArray(j.tags) ? j.tags : [],
           title: j.position,
           titleRu: `${j.position} (Удаленно)`,
           company: j.company || "Не указана",
@@ -809,11 +817,10 @@ const RemoteOKSource: JobSourceAdapter = {
           salaryRangeRu: salary,
           keyRequirements: tags,
           keyRequirementsRu: tags,
-          matchScore: Math.min(95, Math.max(82, 89 - idx)),
+          matchScore: 0,
           matchReason: `Прямая вакансия из RemoteOK API от компании ${j.company}.`,
           source: "RemoteOK (Live Direct Link)",
           description: cleanDesc,
-          descriptionRu: cleanDesc,
         };
       });
     } catch (err: any) {
@@ -879,6 +886,7 @@ const ArbetsformedlingenSource: JobSourceAdapter = {
 
         return {
           id: `jobtech-se-${hit.id || idx}`,
+          tags: [hit.occupation?.label].filter(Boolean),
           title: hit.headline || ctx.role,
           titleRu: `${hit.headline || ctx.role} (Швеция)`,
           company: hit.employer?.name || "Swedish Institution / Company",
@@ -897,11 +905,10 @@ const ArbetsformedlingenSource: JobSourceAdapter = {
           salaryRangeRu: hit.salary_description || "",
           keyRequirements: [],
           keyRequirementsRu: [],
-          matchScore: Math.min(95, Math.max(83, 91 - idx)),
+          matchScore: 0,
           matchReason: `Официальная вакансия из государственного реестра Швеции (JobTech / Platsbanken) в ${hit.employer?.name}.`,
           source: "Arbetsförmedlingen SE (Live Gov API)",
           description: descText,
-          descriptionRu: descText,
         };
       });
     } catch (err: any) {
@@ -996,6 +1003,7 @@ const EuraxessSource: JobSourceAdapter = {
 
         parsedItems.push({
           id: `euraxess-${relPath.replace(/\D+/g, "") || i}`,
+          tags: [profileLabel].filter(Boolean),
           title: rawTitle,
           titleRu: `${rawTitle} (EURAXESS)`,
           company,
@@ -1015,11 +1023,11 @@ const EuraxessSource: JobSourceAdapter = {
           salaryRangeRu: "",
           keyRequirements: [],
           keyRequirementsRu: [],
-          matchScore: Math.min(97, 94 - i),
+          matchScore: 0,
           matchReason: `Подтвержденная научная/исследовательская вакансия с официального портала Еврокомиссии EURAXESS (${company}).`,
           source: "EURAXESS (EU Research Direct Link)",
           description,
-          descriptionRu: description,
+        descriptionRu: "",
         });
       }
 
@@ -1058,7 +1066,7 @@ const GreenhouseATSSource: JobSourceAdapter = {
 
       const settled = await Promise.allSettled(
         boards.map(async (b) => {
-          const r = await fetch(`https://boards-api.greenhouse.io/v1/boards/${b.token}/jobs`, {
+          const r = await fetch(`https://boards-api.greenhouse.io/v1/boards/${b.token}/jobs?content=true`, {
             signal: AbortSignal.timeout(6500),
           });
           if (!r.ok) return [];
@@ -1079,6 +1087,7 @@ const GreenhouseATSSource: JobSourceAdapter = {
             .slice(0, 3)
             .map((j: any, i: number) => ({
               id: `gh-${b.token}-${j.id || i}`,
+              tags: [b.name, ...(Array.isArray(j.departments) ? j.departments.map((d: any) => d.name) : [])].filter(Boolean),
               title: j.title,
               titleRu: `${j.title} (${b.name})`,
               company: b.name,
@@ -1096,11 +1105,12 @@ const GreenhouseATSSource: JobSourceAdapter = {
               salaryRangeRu: "",
               keyRequirements: [],
               keyRequirementsRu: [],
-              matchScore: 95 - i,
+              matchScore: 0,
               matchReason: `Прямая вакансия из официального Greenhouse ATS компании ${b.name}.`,
               source: `Greenhouse ATS (${b.name})`,
-              description: `Official active job opening at ${b.name} (${j.location?.name || b.loc}). Direct application via Greenhouse ATS.`,
-              descriptionRu: `Официальная открытая вакансия в ${b.name} (${j.location?.name || b.loc}). Прямая подача заявки через Greenhouse ATS.`,
+              description:
+                stripHtml(j.content || "").slice(0, 1200) ||
+                `Official active job opening at ${b.name} (${j.location?.name || b.loc}). Direct application via Greenhouse ATS.`,
             }));
         })
       );
@@ -1156,10 +1166,11 @@ const AshbyATSSource: JobSourceAdapter = {
             .map((j: any, i: number) => {
               const isRem = Boolean(j.isRemote) || /remote/i.test(j.location || j.workplaceType || "");
               const cleanDesc = j.descriptionPlain
-                ? String(j.descriptionPlain).replace(/\s+/g, " ").slice(0, 380) + "..."
+                ? String(j.descriptionPlain).replace(/\s+/g, " ").slice(0, 1200) + "..."
                 : `Active opening at ${b.name} (${b.domain}). Direct apply via Ashby ATS.`;
               return {
                 id: `ashby-${b.token}-${j.id || i}`,
+                tags: [b.domain, j.department].filter(Boolean),
                 title: j.title,
                 titleRu: `${j.title} (${b.name})`,
                 company: b.name,
@@ -1177,11 +1188,10 @@ const AshbyATSSource: JobSourceAdapter = {
                 salaryRangeRu: "",
                 keyRequirements: [],
                 keyRequirementsRu: [],
-                matchScore: 96 - i,
+                matchScore: 0,
                 matchReason: `Прямая вакансия из официального Ashby ATS компании ${b.name} (${b.domain}).`,
                 source: `Ashby ATS (${b.name})`,
                 description: cleanDesc,
-                descriptionRu: cleanDesc,
               };
             });
         })
@@ -1269,13 +1279,14 @@ const PersonioATSSource: JobSourceAdapter = {
 
             const descVal = block.match(/<value>\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*<\/value>/)?.[1] || "";
             const cleanDesc = descVal
-              ? descVal.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 380) + "..."
+              ? descVal.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 1200) + "..."
               : `Official opening at ${f.name} (${f.domain}) in ${cleanOffice}.`;
 
             const isRem = /remote/i.test(cleanOffice) || /remote/i.test(cleanTitle);
 
             items.push({
               id: `personio-${f.slug}-${id}`,
+              tags: [f.domain, cleanDept].filter(Boolean),
               title: cleanTitle,
               titleRu: `${cleanTitle} (${f.name})`,
               company: f.name,
@@ -1294,11 +1305,10 @@ const PersonioATSSource: JobSourceAdapter = {
               salaryRangeRu: "",
               keyRequirements: [],
               keyRequirementsRu: [],
-              matchScore: 97,
+              matchScore: 0,
               matchReason: `Прямая вакансия из официального XML-фида Personio немецкой компании ${f.name} (${f.domain}).`,
               source: `Personio ATS (${f.name})`,
               description: cleanDesc,
-              descriptionRu: cleanDesc,
             });
           }
 
@@ -1357,6 +1367,7 @@ const WorkableATSSource: JobSourceAdapter = {
               const isRem = Boolean(j.telecommuting) || /remote/i.test(locStr);
               return {
                 id: `workable-${acc.slug}-${j.shortcode || i}`,
+                tags: [acc.domain, j.department].filter(Boolean),
                 title: j.title,
                 titleRu: `${j.title} (${acc.name})`,
                 company: acc.name,
@@ -1374,7 +1385,7 @@ const WorkableATSSource: JobSourceAdapter = {
                 salaryRangeRu: "",
                 keyRequirements: [],
                 keyRequirementsRu: [],
-                matchScore: 95 - i,
+                matchScore: 0,
                 matchReason: `Прямая вакансия из официального Workable ATS компании ${acc.name} (${acc.domain}).`,
                 source: `Workable ATS (${acc.name})`,
                 description: `Active opening at ${acc.name} (${acc.domain}) in ${locStr}. Department: ${j.department || "Engineering"}.`,
@@ -1442,6 +1453,7 @@ const SmartRecruitersATSSource: JobSourceAdapter = {
               const isRem = Boolean(item.location?.remote);
               return {
                 id: `sr-${c.id}-${item.id || i}`,
+                tags: [item.function?.label, item.department?.label].filter(Boolean),
                 title: item.name,
                 titleRu: `${item.name} (${c.name})`,
                 company: c.name,
@@ -1459,7 +1471,7 @@ const SmartRecruitersATSSource: JobSourceAdapter = {
                 salaryRangeRu: "",
                 keyRequirements: [],
                 keyRequirementsRu: [],
-                matchScore: 93 - i,
+                matchScore: 0,
                 matchReason: `Прямая вакансия из официального SmartRecruiters API организации ${c.name}.`,
                 source: `SmartRecruiters ATS (${c.name})`,
                 description: `Active position at ${c.name} (${loc}). Function: ${item.function?.label || "Engineering & Science"}.`,
@@ -1514,11 +1526,12 @@ const LeverAndRecruiteeSource: JobSourceAdapter = {
             for (const j of matched) {
               results.push({
                 id: `lever-palantir-${j.id}`,
+                tags: [j.categories?.team, j.categories?.location, j.categories?.commitment].filter(Boolean),
                 title: j.text,
                 titleRu: `${j.text} (Palantir)`,
                 company: "Palantir Technologies",
-                location: j.categories?.location || "London / Europe / US",
-                locationRu: j.categories?.location || "Лондон / Европа / США",
+                location: j.categories?.location || "Не указано",
+                locationRu: j.categories?.location || "Не указано",
                 isRemote: /remote/i.test(j.workplaceType || ""),
                 workFormat: /remote/i.test(j.workplaceType || "") ? "remote" : "hybrid",
                 visaSponsorship: "",
@@ -1531,11 +1544,10 @@ const LeverAndRecruiteeSource: JobSourceAdapter = {
                 salaryRangeRu: "",
                 keyRequirements: [],
                 keyRequirementsRu: [],
-                matchScore: 92,
+                matchScore: 0,
                 matchReason: "Прямая вакансия из официального Lever ATS компании Palantir Technologies.",
                 source: "Lever ATS (Palantir)",
                 description: j.descriptionPlain ? String(j.descriptionPlain).slice(0, 360) + "..." : "Active opening at Palantir via Lever ATS.",
-                descriptionRu: j.descriptionPlain ? String(j.descriptionPlain).slice(0, 360) + "..." : "Активная вакансия в Palantir через Lever ATS.",
               });
             }
           }
@@ -1569,6 +1581,7 @@ const LeverAndRecruiteeSource: JobSourceAdapter = {
             for (const o of matched2) {
               results.push({
                 id: `recruitee-channable-${o.id}`,
+                tags: [o.department].filter(Boolean),
                 title: o.title,
                 titleRu: `${o.title} (Channable NL)`,
                 company: "Channable",
@@ -1586,7 +1599,7 @@ const LeverAndRecruiteeSource: JobSourceAdapter = {
                 salaryRangeRu: "",
                 keyRequirements: [],
                 keyRequirementsRu: [],
-                matchScore: 90,
+                matchScore: 0,
                 matchReason: "Прямая вакансия из публичного Recruitee ATS (Нидерланды).",
                 source: "Recruitee ATS (Channable)",
                 description: `Open position in ${o.location || "Utrecht, Netherlands"} via Recruitee ATS.`,
@@ -1641,16 +1654,17 @@ const HimalayasAndMuseSource: JobSourceAdapter = {
               const salary =
                 j.minSalary && j.maxSalary
                   ? `$${Number(j.minSalary).toLocaleString()} - $${Number(j.maxSalary).toLocaleString()} / yr`
-                  : "По договоренности";
+                  : "";
               results.push({
                 id: `himalayas-${j.companySlug || "job"}-${j.pubDate || results.length}`,
+                tags: Array.isArray(j.categories) ? j.categories : [],
                 title: j.title,
                 titleRu: `${j.title} (Himalayas)`,
-                company: j.companyName || "Global Remote Employer",
+                company: j.companyName || "Не указана",
                 location: Array.isArray(j.locationRestrictions) && j.locationRestrictions.length > 0
                   ? `Remote (${j.locationRestrictions.slice(0, 2).join(", ")})`
                   : "Remote (Worldwide)",
-                locationRu: "Удаленно (Международная команда)",
+                locationRu: "Удаленно",
                 isRemote: true,
                 workFormat: "remote",
                 visaSponsorship: "",
@@ -1663,11 +1677,10 @@ const HimalayasAndMuseSource: JobSourceAdapter = {
                 salaryRangeRu: salary,
                 keyRequirements: [],
                 keyRequirementsRu: [],
-                matchScore: 89,
+                matchScore: 0,
                 matchReason: `Подтвержденная вакансия из открытого API Himalayas от компании ${j.companyName}.`,
                 source: "Himalayas (Live Direct Link)",
                 description: j.excerpt || "Remote position verified via Himalayas public API.",
-                descriptionRu: j.excerpt || "Удаленная позиция из публичного API Himalayas.",
               });
             }
           }
@@ -1707,9 +1720,10 @@ const HimalayasAndMuseSource: JobSourceAdapter = {
                 : `Active position at ${j.company?.name} via The Muse.`;
               results.push({
                 id: `themuse-${j.id}`,
+                tags: Array.isArray(j.categories) ? j.categories.map((c: any) => c.name).filter(Boolean) : [],
                 title: j.name,
                 titleRu: `${j.name} (${j.company?.name || "The Muse"})`,
-                company: j.company?.name || "Global Employer",
+                company: j.company?.name || "Не указана",
                 location: locName,
                 locationRu: locName,
                 isRemote: isRem,
@@ -1724,11 +1738,10 @@ const HimalayasAndMuseSource: JobSourceAdapter = {
                 salaryRangeRu: "",
                 keyRequirements: [],
                 keyRequirementsRu: [],
-                matchScore: 88,
+                matchScore: 0,
                 matchReason: `Подтвержденная вакансия из публичного API The Muse (${j.company?.name}).`,
                 source: "The Muse (Live Direct Link)",
                 description: cleanDesc,
-                descriptionRu: cleanDesc,
               });
             }
           }
@@ -1773,9 +1786,10 @@ const USAJobsSource: JobSourceAdapter = {
         const d = entry.MatchedObjectDescriptor || {};
         return {
           id: `usajobs-${entry.MatchedObjectId || i}`,
+          tags: [d.JobCategory?.[0]?.Name, d.OccupationalSeries?.[0]?.Name].filter(Boolean),
           title: d.PositionTitle || ctx.role,
           titleRu: `${d.PositionTitle || ctx.role} (USAJobs)`,
-          company: d.OrganizationName || "U.S. Federal Agency (USGS / USFS)",
+          company: d.OrganizationName || "Не указана",
           location: d.PositionLocationDisplay || "United States",
           locationRu: d.PositionLocationDisplay || "США",
           isRemote: false,
@@ -1790,11 +1804,10 @@ const USAJobsSource: JobSourceAdapter = {
           salaryRangeRu: "",
           keyRequirements: [],
           keyRequirementsRu: [],
-          matchScore: 91 - i,
+          matchScore: 0,
           matchReason: `Официальная вакансия из государственного API USAJobs (${d.OrganizationName}).`,
           source: "USAJobs Gov API",
           description: d.UserArea?.Details?.JobSummary || "Official U.S. government scientific/technical opening.",
-          descriptionRu: d.UserArea?.Details?.JobSummary || "Официальная научная/инженерная вакансия США.",
         };
       });
     } catch {
@@ -2246,6 +2259,9 @@ app.post("/api/vacancies/search", async (req, res) => {
       const cleanReqs = (Array.isArray(v.keyRequirements) ? v.keyRequirements : []).map((r: string) =>
         decodeHtmlEntities(String(r))
       );
+      const cleanTags = (Array.isArray(v.tags) ? v.tags : [])
+        .map((t: string) => decodeHtmlEntities(String(t)))
+        .filter((t: string) => t.trim().length > 0);
 
       const fallbackRu = generateRussianMeta({
         title: cleanTitle,
@@ -2317,22 +2333,26 @@ app.post("/api/vacancies/search", async (req, res) => {
         salaryRange: v.salaryRange || "",
         salaryRangeRu: v.salaryRangeRu || v.salaryRange || "",
         keyRequirements: cleanReqs,
+        tags: cleanTags,
         keyRequirementsRu:
           Array.isArray(v.keyRequirementsRu) && v.keyRequirementsRu.length > 0
             ? v.keyRequirementsRu
             : fallbackRu.keyRequirementsRu,
-        matchScore: typeof v.matchScore === "number" ? v.matchScore : 88,
-        matchReason: v.matchReason || "",
+        matchScore: 0,
+        matchReason: "",
         source: v.source || "Официальный портал карьеры",
         description: cleanDesc,
-        descriptionRu: v.descriptionRu || cleanDesc,
+        descriptionRu: v.descriptionRu,
       };
 
       normalizedVacancy.matchAnalysis = computeExplainableMatch(normalizedVacancy, activeProfile, {
         role,
         keywords: additionalKeywords,
         searchMode: mode,
+        workFormat,
       });
+      normalizedVacancy.matchScore = normalizedVacancy.matchAnalysis.overallScore;
+      normalizedVacancy.matchReason = normalizedVacancy.matchAnalysis.summary || "";
 
       return normalizedVacancy;
     });
@@ -2340,14 +2360,14 @@ app.post("/api/vacancies/search", async (req, res) => {
     // Deduplicate by company + title and filter irrelevant listings
     const seen = new Set<string>();
     finalVacancies = finalVacancies.filter((v) => {
-      const fullText = `${v.title} ${v.titleRu || ""} ${v.company} ${(v.keyRequirements || []).join(" ")}`.toLowerCase();
+      const fullText = `${v.title} ${v.titleRu || ""} ${v.company} ${(v.keyRequirements || []).join(" ")} ${(v.tags || []).join(" ")}`.toLowerCase();
       if (UNRELATED_JOB_TITLES_REGEX.test(fullText)) {
         return false;
       }
       if (
         !isRelevantTechJob(
           v.title,
-          v.keyRequirements,
+          [...(v.keyRequirements || []), ...(v.tags || [])],
           v.company,
           role,
           additionalKeywords,
@@ -2368,7 +2388,11 @@ app.post("/api/vacancies/search", async (req, res) => {
     });
 
     // Sort by match score descending
-    finalVacancies.sort((a, b) => (b.matchScore || 0) - (a.matchScore || 0));
+    finalVacancies.sort(
+      (a, b) =>
+        (b.matchScore || 0) - (a.matchScore || 0) ||
+        (b.matchAnalysis?.knownFactors || 0) - (a.matchAnalysis?.knownFactors || 0)
+    );
 
     const sourcesBreakdown: Record<string, number> = {};
     const companiesSet = new Set<string>();
@@ -2459,7 +2483,7 @@ Return a JSON object with:
       success: true,
       translation: {
         titleRu: title,
-        descriptionRu: description,
+        descriptionRu: "",
         locationRu: fallback.locationRu,
         visaSponsorshipRu: fallback.visaSponsorshipRu,
         languageRequirementsRu: fallback.languageRequirementsRu,

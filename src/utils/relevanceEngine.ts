@@ -81,7 +81,7 @@ export function detectJobTrack(title: string, tags: string[] = [], description: 
   const jobText = `${title} ${tags.join(" ")} ${description.slice(0, 350)}`.toLowerCase();
 
   if (
-    /\b(sales\s*engineer|sales\s*engineering|director\s*sales|sales\s*director|pre-sales|presales|solution\s*sales|account\s*executive|bdr|sdr|business\s*development\s*representative|inside\s*sales|sales\s*manager|sales\s*rep|sales\s*compensation|enterprise\s*sales|channel\s*sales|telemarketer|cold\s*caller|chief\s*revenue\s*officer|revenue\s*(officer|operations)|marketing|content\s*marketing|field\s*marketing|growth\s*marketing|product\s*marketing|performance\s*marketing|brand\s*(manager|lead)|seo\s*(manager|specialist)|demand\s*generation|communications?\s*(manager|lead|specialist)|public\s*relations|partnerships?\s*(manager|lead)|business\s*development|founder\s*associate|sales\s*(strategy|operations|ops|planning|analyst|enablement|specialist|consultant|representative|rep|associate|executive|lead)|revenue\s*operations|gtm|go-to-market)\b/i.test(
+    /\b(sales\s*engineer|sales\s*engineering|director\s*sales|sales\s*director|pre-sales|presales|solution\s*sales|account\s*executive|bdr|sdr|business\s*development\s*representative|inside\s*sales|sales\s*manager|sales\s*rep|sales\s*compensation|enterprise\s*sales|channel\s*sales|telemarketer|cold\s*caller|chief\s*revenue\s*officer|revenue\s*(officer|operations)|marketing|content\s*marketing|field\s*marketing|growth\s*marketing|product\s*marketing|performance\s*marketing|brand\s*(manager|lead)|seo\s*(manager|specialist)|demand\s*generation|communications?\s*(manager|lead|specialist)|public\s*relations|partnerships?\s*(manager|lead)|ecosystem|community\s*(manager|lead)|developer\s*relations|devrel|business\s*development|founder\s*associate|\bsales\b|customer\s*success|sales\s*(strategy|operations|ops|planning|analyst|enablement|specialist|consultant|representative|rep|associate|executive|lead)|revenue\s*operations|gtm|go-to-market)\b/i.test(
       jobText
     )
   ) {
@@ -89,7 +89,7 @@ export function detectJobTrack(title: string, tags: string[] = [], description: 
   }
 
   if (
-    /\b(lawyer|legal\s*counsel|counsel|attorney|paralegal|jurist|juristin|rechtsanwalt|notar|datenschutzbeauftragter|privacy\s*counsel|data\s*privacy\s*lawyer|negotiator|contract\s*negotiator)\b/i.test(
+    /\b(lawyer|legal\s*counsel|counsel|attorney|paralegal|jurist|juristin|rechtsanwalt|notar|datenschutzbeauftragter|privacy\s*counsel|data\s*privacy\s*lawyer|negotiator|contract\s*negotiator|regulatory|compliance\s*(officer|manager|analyst|lead))\b/i.test(
       jobText
     )
   ) {
@@ -105,7 +105,7 @@ export function detectJobTrack(title: string, tags: string[] = [], description: 
   }
 
   if (
-    /\b(ohs|ehs|occupational\s*health|safety\s*officer|safety\s*specialist|contract\s*management|contract\s*manager|contracts\s*specialist|procurement|supply\s*chain|logistics|purchasing|facility\s*manager|facility\s*management|workforce\s*optimization|workforce\s*management|solution\s*manager|customer\s*developer\s*experience|customer\s*experience\s*manager|cx\s*manager|projektcontroller|controller|finance|accounting|bookkeeping|buchhaltung|customer\s*strategy\s*(&|and)\s*operations|buyer|procurement|purchasing|financial|reporting|accounts?\s*(payable|receivable)|investigator|trust\s*(&|and)\s*safety|metering|photovoltaik|pv-planer|elektrotechnik|energiedaten)\b/i.test(
+    /\b(ohs|ehs|occupational\s*health|safety\s*officer|safety\s*specialist|contract\s*management|contract\s*manager|contracts\s*specialist|procurement|supply\s*chain|logistics|purchasing|facility\s*manager|facility\s*management|workforce\s*optimization|workforce\s*management|solution\s*manager|customer\s*developer\s*experience|customer\s*experience\s*manager|cx\s*manager|projektcontroller|controller|finance|accounting|bookkeeping|buchhaltung|customer\s*strategy\s*(&|and)\s*operations|buyer|procurement|purchasing|financial|reporting|accounts?\s*(payable|receivable)|administrative|administrator|business\s*partner|activations?\s*(specialist|manager)|investigator|trust\s*(&|and)\s*safety|metering|photovoltaik|pv-planer|elektrotechnik|energiedaten)\b/i.test(
       jobText
     )
   ) {
@@ -342,6 +342,7 @@ export function isUniversallyRelevantJob(
   const jobTrack = detectJobTrack(jobTitle, jobReqs, jobDesc);
 
   if (!candidateTracks.has("SALES_COMMERCIAL") && jobTrack === "SALES_COMMERCIAL") return false;
+  if (!candidateTracks.has("PRODUCT_DESIGN") && jobTrack === "PRODUCT_DESIGN") return false;
   if (!candidateTracks.has("LEGAL_COMPLIANCE") && jobTrack === "LEGAL_COMPLIANCE") return false;
   if (!candidateTracks.has("PEOPLE_HR") && jobTrack === "PEOPLE_HR") return false;
   if (!candidateTracks.has("OPERATIONS_ADMIN") && jobTrack === "OPERATIONS_ADMIN") return false;
@@ -392,240 +393,422 @@ export function isUniversallyRelevantJob(
  * Computes weighted score breakdown + human-readable Strengths ("Why this job matches you")
  * and Warnings ("Potential problems / blockers").
  */
+
+/* -------------------------------------------------------------------------
+ * Explainable matching v2
+ *
+ * Every factor is scored only from evidence that actually exists in the
+ * vacancy and the candidate profile. Unknown factors are NOT counted as
+ * positive or negative: they are excluded from the weighted average and
+ * reduce `confidence` instead. No constant scores, no minimum floor.
+ * ---------------------------------------------------------------------- */
+
+const SCORE_WEIGHTS = {
+  skills: 0.3,
+  domain: 0.25,
+  experience: 0.15,
+  language: 0.12,
+  education: 0.1,
+  locationFormat: 0.08,
+};
+
+const SKILL_STOPWORDS = new Set([
+  "the", "and", "for", "with", "from", "that", "this", "your", "you", "our", "are", "was",
+  "will", "work", "team", "role", "job", "company", "candidate", "experience", "years",
+  "skills", "remote", "hybrid", "onsite", "global", "worldwide", "senior", "junior", "lead",
+  "работа", "команда", "опыт", "навыки", "компания", "вакансия", "кандидат", "удаленно",
+]);
+
+const DOMAIN_PATTERNS: Record<string, RegExp> = {
+  eo: /\b(earth\s*observation|remote\s*sensing|satellite|sar|sentinel|landsat|lidar|geospatial|gis|geodata|photogrammetry|cartography|forest|forestry|biomass|canopy|vegetation|wildfire)\b/i,
+  backend: /\b(backend|back-end|node\.?js|python|java|golang|postgres(ql)?|redis|microservices?|rest\s*api|graphql|docker|kubernetes|aws|gcp|azure)\b/i,
+  frontend: /\b(frontend|front-end|react|typescript|javascript|next\.?js|css|html|ui|ux)\b/i,
+  ml: /\b(ai|machine\s*learning|deep\s*learning|pytorch|tensorflow|nlp|computer\s*vision|llm|data\s*science)\b/i,
+  academic: /\b(phd|postdoc|doctoral|research\s*fellow|university|institute|fellowship|professor)\b/i,
+};
+
+const DOMAIN_LABELS: Record<string, string> = {
+  eo: "Earth Observation / GIS",
+  backend: "Backend / Cloud",
+  frontend: "Frontend",
+  ml: "AI / ML",
+  academic: "Academic / Research",
+};
+
+const LOCAL_LANGUAGES: Array<[string, string[]]> = [
+  ["немецкий", ["german", "deutsch", "немецк"]],
+  ["французский", ["french", "français", "francais", "француз"]],
+  ["нидерландский", ["dutch", "nederlands", "нидерланд"]],
+  ["шведский", ["swedish", "svenska", "швед"]],
+  ["польский", ["polish", "polski", "польск"]],
+  ["испанский", ["spanish", "español", "испан"]],
+  ["итальянский", ["italian", "italiano", "итальян"]],
+  ["финский", ["finnish", "suomi", "финск"]],
+  ["датский", ["danish", "dansk", "датск"]],
+  ["норвежский", ["norwegian", "norsk", "норвеж"]],
+  ["казахский", ["kazakh", "қазақ", "казах"]],
+  ["русский", ["russian", "русск"]],
+];
+
+function clampScore(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function termMatches(text: string, term: string): boolean {
+  const clean = term.toLowerCase().trim();
+  if (clean.length < 2 || SKILL_STOPWORDS.has(clean)) return false;
+  if (clean.length <= 3) {
+    return new RegExp(`(^|[^a-zа-я0-9])${escapeRegex(clean)}([^a-zа-я0-9]|$)`, "i").test(text);
+  }
+  return text.includes(clean);
+}
+
+function detectDomainGroups(text: string): Set<string> {
+  const groups = new Set<string>();
+  for (const [group, pattern] of Object.entries(DOMAIN_PATTERNS)) {
+    if (pattern.test(text)) groups.add(group);
+  }
+  return groups;
+}
+
+function candidateEducationLevel(profile: CandidateProfile): 0 | 1 | 2 | 3 {
+  const degrees = (profile.education || []).map((e) => String(e.degree || "")).join(" ").toLowerCase();
+  if (/\b(phd|ph\.d|doctorate|doctoral|кандидат\s*наук)\b/i.test(degrees)) return 3;
+  if (/\b(master|msc|m\.s\.|магистр)\b/i.test(degrees)) return 2;
+  if (/\b(bachelor|bsc|b\.s\.|бакалавр)\b/i.test(degrees)) return 1;
+  return 0;
+}
+
+function requiredEducationLevel(vacancy: Partial<Vacancy>): 0 | 1 | 2 | 3 {
+  const posType = vacancy.positionType || inferPositionType(vacancy.title, vacancy.description, vacancy.keyRequirements);
+  if (posType === "postdoc") return 3;
+  if (posType === "phd") return 2;
+  if (vacancy.educationLevel === "phd") return 3;
+  if (vacancy.educationLevel === "master") return 2;
+  if (vacancy.educationLevel === "bachelor") return 1;
+  return 0;
+}
+
+function parseRequiredYears(text: string): number | null {
+  if (/\b(no\s+experience|без\s+опыта)\b/i.test(text)) return null;
+  const patterns = [
+    /(\d{1,2})\s*\+\s*(?:years?|лет|года)/i,
+    /(?:experience|опыт)[^.\n]{0,30}?(\d{1,2})\s*(?:years?|лет|года)/i,
+    /(\d{1,2})\s*(?:years?|лет|года)\s*(?:of\s*)?(?:[a-z-]+\s+){0,3}experience/i,
+  ];
+  for (const pattern of patterns) {
+    const match = text.match(pattern);
+    if (match) {
+      const years = Number(match[1]);
+      if (Number.isFinite(years) && years > 0 && years <= 30) return years;
+    }
+  }
+  return null;
+}
+
+function estimateCandidateYears(profile: CandidateProfile): number | null {
+  let minStart: number | null = null;
+  let maxEnd: number | null = null;
+  for (const item of profile.experience || []) {
+    const match = String(item.period || "").match(
+      /((?:19|20)\d{2})\s*[-–—]\s*((?:19|20)\d{2}|present|current|now|н\.?\s*в\.?)/i
+    );
+    if (!match) continue;
+    const start = Number(match[1]);
+    const end = /present|current|now|н/i.test(match[2]) ? new Date().getFullYear() : Number(match[2]);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) continue;
+    minStart = minStart === null ? start : Math.min(minStart, start);
+    maxEnd = maxEnd === null ? end : Math.max(maxEnd, end);
+  }
+  if (minStart === null || maxEnd === null) return null;
+  return Math.max(0, Math.min(40, maxEnd - minStart));
+}
+
+function detectRequiredLocalLanguage(text: string): { language: string; evidence: string } | null {
+  const negative = /(not\s+required|не\s+требуется|no\s+(local|german|french|dutch|swedish)\s+required|english\s+only|english\s+is\s+the|местный\s+язык\s+не)/i;
+  if (negative.test(text)) return null;
+  for (const [language, aliases] of LOCAL_LANGUAGES) {
+    for (const alias of aliases) {
+      let index = text.indexOf(alias);
+      while (index !== -1) {
+        const window = text.slice(Math.max(0, index - 50), index + 70);
+        if (
+          /(b1|b2|c1|c2|fluent|native|required|mandatory|обязател|свободн|владение)/i.test(window) &&
+          !negative.test(window)
+        ) {
+          return { language, evidence: window.replace(/\s+/g, " ").trim().slice(0, 90) };
+        }
+        index = text.indexOf(alias, index + 1);
+      }
+    }
+  }
+  return null;
+}
+
+function candidateHasLanguage(profile: CandidateProfile, language: string): boolean {
+  const text = `${(profile.languages || []).join(" ")} ${profile.summary || ""}`.toLowerCase();
+  const entry = LOCAL_LANGUAGES.find(([name]) => name === language);
+  if (!entry) return text.includes(language);
+  return entry[1].some((alias) => text.includes(alias));
+}
+
+function englishLevelScore(profile: CandidateProfile): number | null {
+  const text = `${(profile.languages || []).join(" ")} ${profile.summary || ""}`.toLowerCase();
+  if (/\b(c2|native|bilingual)\b/.test(text) && /english|английск/.test(text)) return 100;
+  if (/\b(c1|fluent|advanced)\b/.test(text) && /english|английск/.test(text)) return 95;
+  if (/\b(b2|upper[-\s]?intermediate)\b/.test(text) && /english|английск/.test(text)) return 85;
+  if (/\b(b1|intermediate)\b/.test(text) && /english|английск/.test(text)) return 70;
+  return null;
+}
+
 export function computeExplainableMatch(
   vacancy: Partial<Vacancy>,
   profile: CandidateProfile,
-  queryCtx?: { role?: string; keywords?: string; searchMode?: SearchMode }
+  queryCtx?: { role?: string; keywords?: string; searchMode?: SearchMode; workFormat?: string }
 ): MatchAnalysis {
-  const title = (vacancy.title || "").toLowerCase();
-  const desc = `${vacancy.description || ""} ${vacancy.descriptionRu || ""}`.toLowerCase();
-  const reqs = (vacancy.keyRequirements || []).map((r) => r.toLowerCase());
-  const fullVacText = `${title} ${desc} ${reqs.join(" ")} ${(vacancy.company || "").toLowerCase()}`;
-
-  const candidateSkills = (profile.skills || []).map((s) => s.trim()).filter(Boolean);
-  const queryKeywords = (queryCtx?.keywords || "")
-    .split(/[,;|]+/)
-    .map((s) => s.trim())
-    .filter(Boolean);
-  const allCandidateTerms = Array.from(new Set([...candidateSkills, ...queryKeywords]));
+  const title = String(vacancy.title || "").toLowerCase();
+  const desc = String(vacancy.description || "").toLowerCase();
+  const tags = (vacancy.tags || []).join(" ").toLowerCase();
+  const reqs = (vacancy.keyRequirements || []).join(" ").toLowerCase();
+  const company = String(vacancy.company || "").toLowerCase();
+  const vacancyText = `${title} ${desc} ${tags} ${reqs} ${company}`.replace(/\s+/g, " ").trim();
 
   const strengths: MatchStrength[] = [];
   const warnings: MatchWarning[] = [];
+  const addStrength = (icon: string, label: string, level: MatchStrength["level"], detail?: string) => {
+    strengths.push({ icon, label, level, detail });
+  };
+  const addWarning = (icon: string, label: string, severity: MatchWarning["severity"], detail?: string) => {
+    warnings.push({ icon, label, severity, detail });
+  };
 
-  // 1. Domain & Specialty Alignment
-  let domainScore = 82;
-  if (/\b(forest|forestry|canopy|biomass|silviculture|timber|лесное|лес)\b/i.test(fullVacText)) {
-    domainScore = 96;
-    strengths.push({
-      icon: "🌲",
-      label: "Forestry & Ecosystems — отлично",
-      level: "excellent",
-      detail: "Прямое совпадение с мониторингом лесных экосистем и биомассы",
-    });
-  }
-  if (/\b(remote\s*sensing|earth\s*observation|sentinel|landsat|sar|satellite|lidar|дзз)\b/i.test(fullVacText)) {
-    domainScore = Math.max(domainScore, 97);
-    strengths.push({
-      icon: "🛰",
-      label: "Remote Sensing & EO — отлично",
-      level: "excellent",
-      detail: "Работа со спутниковыми данными (SAR / Optical / LiDAR)",
-    });
-  }
-  if (/\b(gis|geospatial|qgis|arcgis|gdal|rasterio|postgis|spatial|геоинформац)\b/i.test(fullVacText)) {
-    domainScore = Math.max(domainScore, 95);
-    strengths.push({
-      icon: "🗺",
-      label: "GIS & Spatial Analysis — отлично",
-      level: "excellent",
-      detail: "Геопространственный анализ и геоданные",
-    });
-  }
+  // ---------------- skills ----------------
+  const profileSkills = (profile.skills || []).map((s) => String(s).toLowerCase().trim()).filter(Boolean);
+  const queryTerms = extractDomainTokens({
+    role: queryCtx?.role || profile.targetTitle || "",
+    keywords: queryCtx?.keywords || "",
+    candidateSkills: profileSkills,
+  });
+  const candidateTerms = Array.from(new Set([...profileSkills, ...queryTerms]))
+    .filter((term) => term.length >= 2 && !SKILL_STOPWORDS.has(term))
+    .slice(0, 40);
 
-  // 2. Technical Skills Matching
-  const matchedSkills: string[] = [];
-  for (const skill of allCandidateTerms) {
-    const clean = skill.toLowerCase();
-    if (clean.length >= 2 && fullVacText.includes(clean)) {
-      matchedSkills.push(skill);
-    }
-  }
-
-  let skillsScore = Math.min(98, 76 + matchedSkills.length * 5);
-  if (/\b(python|pytorch|tensorflow|scikit|xarray|pandas|numpy)\b/i.test(fullVacText)) {
-    strengths.push({
-      icon: "🐍",
-      label: "Python & Data Science — отлично",
-      level: "excellent",
-      detail: "Ваш стек анализа данных и ML востребован в этой роли",
-    });
-    skillsScore = Math.max(skillsScore, 92);
-  }
-  if (/\b(typescript|react|node\.js|nextjs|javascript|graphql|postgresql|docker|kubernetes)\b/i.test(fullVacText)) {
-    const matchedWeb = matchedSkills.filter((s) =>
-      /typescript|react|node|postgres|docker|kubernetes|aws|go|java/i.test(s)
-    );
-    if (matchedWeb.length > 0) {
-      strengths.push({
-        icon: "💻",
-        label: `${matchedWeb.slice(0, 3).join(", ")} — отлично`,
-        level: "excellent",
-        detail: `Совпадение по ключевым технологиям (${matchedWeb.length} из стека)`,
-      });
-      skillsScore = Math.max(skillsScore, 93);
-    }
-  } else if (matchedSkills.length > 0 && strengths.length < 2) {
-    strengths.push({
-      icon: "⚡",
-      label: `Навыки: ${matchedSkills.slice(0, 3).join(", ")}`,
-      level: "good",
-      detail: "Подтвержденное пересечение с требованиями вакансии",
-    });
-  }
-
-  // 3. Education & Academic Fit
-  let educationScore = 90;
-  const candidateHasPhd = profile.education?.some((e) => /phd|ph\.d|doctor|кандидат\s*наук/i.test(e.degree));
-  const candidateHasMaster =
-    candidateHasPhd || profile.education?.some((e) => /master|msc|m\.s\.|магистр/i.test(e.degree));
-
-  const posType = vacancy.positionType || inferPositionType(vacancy.title, vacancy.description, vacancy.keyRequirements);
-  if (posType === "postdoc" || vacancy.educationLevel === "phd") {
-    if (candidateHasPhd) {
-      educationScore = 98;
-      strengths.push({
-        icon: "🎓",
-        label: "Образование (PhD) — полное соответствие",
-        level: "excellent",
-        detail: "Ваша степень PhD соответствует требованиям позиции",
-      });
+  const matchedSkills = candidateTerms.filter((term) => termMatches(vacancyText, term));
+  const hasVacancyContent = vacancyText.length >= 80;
+  const skillsKnown = candidateTerms.length > 0 && hasVacancyContent;
+  let skillsScore = 50;
+  if (skillsKnown) {
+    skillsScore = matchedSkills.length === 0 ? 20 : clampScore(45 + matchedSkills.length * 10);
+    if (matchedSkills.length > 0) {
+      addStrength(
+        "⚡",
+        `Совпало: ${matchedSkills.slice(0, 3).join(", ")}`,
+        matchedSkills.length >= 3 ? "excellent" : "good",
+        `Найдено ${matchedSkills.length} совпадений с вашим профилем`
+      );
     } else {
-      educationScore = 68;
-      warnings.push({
-        icon: "⚠️",
-        label: "Требуется степень PhD / Doctorate",
-        severity: posType === "postdoc" ? "blocker" : "warning",
-        detail: "Для постдок-позиций и ряда R&D ролей обязательна защищенная степень кандидата наук / PhD",
-      });
+      addWarning("⚠️", "Совпадений по навыкам не найдено", "warning", "Ни один навык из профиля не упомянут в тексте вакансии");
     }
-  } else if (posType === "phd") {
-    if (candidateHasMaster) {
-      educationScore = 96;
-      strengths.push({
-        icon: "🎓",
-        label: "Степень магистра — подходит для PhD",
-        level: "excellent",
-        detail: "Вы соответствуете академическому цензу для поступления в докторантуру",
-      });
+  }
+
+  // ---------------- domain ----------------
+  const candidateDomainText = `${queryCtx?.role || ""} ${profile.targetTitle || ""} ${
+    queryCtx?.keywords || ""
+  } ${profileSkills.join(" ")} ${profile.summary || ""}`;
+  const candidateGroups = detectDomainGroups(candidateDomainText);
+  const vacancyGroups = detectDomainGroups(vacancyText);
+  const roleGroups = detectDomainGroups(`${queryCtx?.role || profile.targetTitle || ""}`);
+  const titleGroups = detectDomainGroups(` ${title} `);
+  const roleAligned = roleGroups.size === 0 ? null : [...roleGroups].some((group) => titleGroups.has(group));
+  const domainKnown = candidateGroups.size > 0;
+  let domainScore = 50;
+  const overlapGroups = [...candidateGroups].filter((group) => vacancyGroups.has(group));
+  if (domainKnown) {
+    const primaryGroups = roleGroups.size > 0 ? roleGroups : candidateGroups;
+    const overlapPrimary = [...primaryGroups].filter((group) => vacancyGroups.has(group));
+    if (overlapPrimary.length > 0) {
+      domainScore = clampScore(85 + 15 * (overlapPrimary.length / primaryGroups.size));
+    } else if (overlapGroups.length > 0) {
+      domainScore = 55;
     } else {
-      strengths.push({
-        icon: "🎓",
-        label: "Академический трек (PhD)",
-        level: "meets",
-        detail: "Обычно требуется диплом магистра (MSc) к моменту начала контракта",
-      });
+      domainScore = 15;
     }
-  } else if (vacancy.educationLevel === "bachelor" || vacancy.educationLevel === "master") {
-    strengths.push({
-      icon: "🎓",
-      label: "Уровень образования указан",
-      level: "meets",
-      detail: "Проверьте соответствие степени в описании вакансии",
-    });
-  }
-
-  // 4. Language Requirements Analysis
-  let languageScore = 95;
-  const langReqText = `${vacancy.languageRequirements || ""} ${vacancy.languageRequirementsRu || ""} ${desc}`.toLowerCase();
-  if (
-    vacancy.localLanguageRequired === true ||
-    /\b(german\s*b2|german\s*c1|fluent\s*german|deutsch\s*c1|deutsch\s*b2|french\s*required|dutch\s*required|swedish\s*required|немецкий\s*обязател)\b/i.test(
-      langReqText
-    )
-  ) {
-    languageScore = 62;
-    warnings.push({
-      icon: "⚠️",
-      label: "Требуется местный язык (German / French B2-C1)",
-      severity: "warning",
-      detail: "В описании указано требование к владению национальным языком страны работодателя",
-    });
-  } else if (/\b(english|английск)\b/i.test(langReqText)) {
-    strengths.push({
-      icon: "🇬🇧",
-      label: "Английский указан в требованиях",
-      level: "good",
-      detail: "Рабочий язык вакансии — английский",
-    });
-  }
-
-  // 5. Location & Work Format Analysis
-  let locationFormatScore = 92;
-  const isRemote = vacancy.isRemote || vacancy.workFormat === "remote";
-  if (isRemote) {
-    locationFormatScore = 97;
-    strengths.push({
-      icon: "🌍",
-      label: "Удаленный формат (Remote) — отлично",
-      level: "excellent",
-      detail: "Доступна распределенная работа без привязки к офису",
-    });
-  } else if (vacancy.hasRelocation) {
-    locationFormatScore = 90;
-    strengths.push({
-      icon: "✈️",
-      label: "Релокация / Визовая поддержка",
-      level: "good",
-      detail: vacancy.visaSponsorshipRu || vacancy.visaSponsorship || "Предоставляется помощь с переездом",
-    });
-  } else if (vacancy.workFormat === "onsite") {
-    locationFormatScore = 78;
-    warnings.push({
-      icon: "⚠️",
-      label: "Работа в офисе (On-site)",
-      severity: "warning",
-      detail: `Требуется присутствие в локации: ${vacancy.locationRu || vacancy.location}`,
-    });
-  }
-
-  // 6. Experience Level Warning Check
-  let experienceScore = 90;
-  const yearsMatch = fullVacText.match(/\b([5-9]|10)\+?\s*years?\s*(?:of\s*)?experience/i);
-  if (yearsMatch) {
-    const reqYears = parseInt(yearsMatch[1], 10);
-    if (reqYears >= 5) {
-      warnings.push({
-        icon: "⚠️",
-        label: `Запрошено ${reqYears}+ лет профильного опыта`,
-        severity: "warning",
-        detail: "Убедитесь, что релевантные проекты и исследования явно отражены в резюме",
-      });
+    if (roleAligned === false) {
+      domainScore = Math.min(domainScore, 30);
+    }
+    if (overlapGroups.length > 0) {
+      addStrength(
+        "🎯",
+        `Домен: ${overlapGroups.map((g) => DOMAIN_LABELS[g]).join(", ")}`,
+        overlapGroups.length === candidateGroups.size ? "excellent" : "good",
+        "Домен вакансии пересекается с вашим профилем"
+      );
+    } else {
+      addWarning("⚠️", "Домен вакансии не совпадает с профилем", "warning", "В тексте вакансии нет ваших предметных областей");
+    }
+    if (roleAligned === false) {
+      addWarning(
+        "⚠️",
+        "Название вакансии не совпадает с целевой ролью",
+        "warning",
+        "Проверьте, действительно ли эта позиция вам подходит"
+      );
     }
   }
 
-  // Academic Funding highlight
-  if (vacancy.academicDetails?.funding) {
-    strengths.push({
-      icon: "🏛️",
-      label: `Финансирование: ${vacancy.academicDetails.funding.slice(0, 36)}`,
-      level: "good",
-      detail: `Контракт: ${vacancy.academicDetails.contractDuration || "Полная ставка"}`,
-    });
+  // ---------------- experience ----------------
+  const requiredYears = parseRequiredYears(vacancyText);
+  const candidateYears = estimateCandidateYears(profile);
+  const experienceKnown = requiredYears !== null && candidateYears !== null;
+  let experienceScore = 50;
+  if (experienceKnown) {
+    experienceScore =
+      candidateYears >= requiredYears
+        ? 100
+        : clampScore(100 - (requiredYears - candidateYears) * 18);
+    if (candidateYears >= requiredYears) {
+      addStrength("📈", `Опыт ~${candidateYears} лет при требовании ${requiredYears}+`, "good", "Требование по опыту выполнено");
+    } else {
+      addWarning(
+        "⚠️",
+        `Требуется ${requiredYears}+ лет опыта, в резюме ~${candidateYears}`,
+        "warning",
+        "Подчеркните релевантные проекты с датами"
+      );
+    }
+  } else if (requiredYears !== null && (profile.experience || []).length > 0) {
+    addWarning("⚠️", `Требуется ${requiredYears}+ лет опыта`, "warning", "Не удалось определить ваш стаж по датам в резюме");
   }
 
-  const computedOverall = Math.round(
-    skillsScore * 0.28 +
-      domainScore * 0.27 +
-      educationScore * 0.15 +
-      languageScore * 0.12 +
-      locationFormatScore * 0.1 +
-      experienceScore * 0.08
-  );
+  // ---------------- language ----------------
+  const languageText = `${vacancy.languageRequirements || ""} ${vacancy.languageRequirementsRu || ""} ${desc} ${reqs}`.toLowerCase();
+  const localLanguage = detectRequiredLocalLanguage(languageText);
+  const noLocalLanguageStated = /(local\s+language\s+(is\s+)?not\s+required|english\s+only|english\s+is\s+the\s+(company\s+)?working\s+language|no\s+(local|german|french|dutch|swedish)\s+required|местный\s+язык\s+не\s+требуется|немецкий\s+не\s+требуется)/i.test(languageText);
+  const hasLanguageData = (profile.languages || []).some((l) => String(l).trim().length > 0);
+  let languageKnown = false;
+  let languageScore = 50;
+  if (localLanguage) {
+    if (!hasLanguageData) {
+      addWarning("⚠️", `Требуется ${localLanguage.language} язык`, "warning", localLanguage.evidence);
+    } else if (candidateHasLanguage(profile, localLanguage.language)) {
+      languageKnown = true;
+      languageScore = 100;
+      addStrength("🗣️", `${localLanguage.language[0].toUpperCase()}${localLanguage.language.slice(1)} — есть в профиле`, "good", localLanguage.evidence);
+    } else {
+      languageKnown = true;
+      languageScore = 20;
+      addWarning("🚫", `Требуется ${localLanguage.language} язык`, "blocker", localLanguage.evidence);
+    }
+  } else if (/\benglish\b/i.test(languageText)) {
+    const englishScore = englishLevelScore(profile);
+    if (englishScore !== null) {
+      languageKnown = true;
+      languageScore = englishScore;
+      addStrength("🇬🇧", "Английский — уровень подтверждён", "good", "В профиле указан уровень английского");
+    }
+  } else if (noLocalLanguageStated) {
+    languageKnown = true;
+    languageScore = 100;
+    addStrength("🌐", "Местный язык не требуется", "excellent", "Рабочий язык вакансии — английский");
+  }
 
+  // ---------------- education ----------------
+  const requiredEducation = requiredEducationLevel(vacancy);
+  const candidateEducation = candidateEducationLevel(profile);
+  const educationKnown = requiredEducation > 0 && candidateEducation > 0;
+  let educationScore = 50;
+  const educationLabel = requiredEducation === 3 ? "PhD" : requiredEducation === 2 ? "магистр" : "бакалавр";
+  if (educationKnown) {
+    educationScore =
+      candidateEducation >= requiredEducation
+        ? 100
+        : candidateEducation + 1 === requiredEducation
+        ? 55
+        : 25;
+    if (candidateEducation >= requiredEducation) {
+      addStrength("🎓", `Образование соответствует (${educationLabel})`, "excellent", "Уровень образования в профиле не ниже требуемого");
+    } else {
+      addWarning(
+        "⚠️",
+        `Требуется ${educationLabel}`,
+        (vacancy.positionType || "") === "postdoc" ? "blocker" : "warning",
+        "В профиле указан более низкий уровень образования"
+      );
+    }
+  } else if (requiredEducation > 0 && candidateEducation === 0) {
+    addWarning("⚠️", `Требуется ${educationLabel}`, "warning", "Уровень образования в профиле не указан");
+  }
+
+  // ---------------- location / format ----------------
+  const want = queryCtx?.workFormat || "all";
+  const isRemote = vacancy.isRemote === true || vacancy.workFormat === "remote";
+  const formatKnown = typeof vacancy.isRemote === "boolean" || Boolean(vacancy.workFormat);
+  let locationScore = 50;
+  if (formatKnown) {
+    if (isRemote) {
+      if (want === "onsite") {
+        locationScore = 35;
+        addWarning("⚠️", "Вакансия удалённая, вы ищете офис", "warning", "Проверьте формат перед откликом");
+      } else {
+        locationScore = 100;
+        addStrength("🌍", "Удалённый формат", "excellent", "Работа не требует присутствия в офисе");
+      }
+    } else if (vacancy.workFormat === "hybrid") {
+      locationScore = want === "remote" ? 50 : 80;
+      if (want === "remote") {
+        addWarning("⚠️", "Гибридный формат, вы ищете remote", "warning", "Уточните количество дней в офисе");
+      } else {
+        addStrength("🔄", "Гибридный формат", "good", "Офис совмещён с удалённой работой");
+      }
+    } else if (vacancy.hasRelocation === true) {
+      locationScore = want === "remote" ? 55 : 80;
+      if (want === "remote") {
+        addWarning("⚠️", "Нужна релокация, вы ищете remote", "warning", "Уточните возможность удалённой работы");
+      } else {
+        addStrength("✈️", "Релокация указана в вакансии", "good", "Работодатель упоминает релокацию");
+      }
+    } else {
+      locationScore = want === "remote" ? 30 : 60;
+      addWarning("🏢", "Работа в офисе", "warning", `Локация: ${vacancy.location || "не указана"}`);
+    }
+  }
+
+  // ---------------- weighted result ----------------
+  const factors = [
+    { score: skillsScore, known: skillsKnown, weight: SCORE_WEIGHTS.skills },
+    { score: domainScore, known: domainKnown, weight: SCORE_WEIGHTS.domain },
+    { score: experienceScore, known: experienceKnown, weight: SCORE_WEIGHTS.experience },
+    { score: languageScore, known: languageKnown, weight: SCORE_WEIGHTS.language },
+    { score: educationScore, known: educationKnown, weight: SCORE_WEIGHTS.education },
+    { score: locationScore, known: formatKnown, weight: SCORE_WEIGHTS.locationFormat },
+  ];
+  const knownFactors = factors.filter((f) => f.known);
+  const knownWeight = knownFactors.reduce((sum, f) => sum + f.weight, 0);
   const overallScore =
-    typeof vacancy.matchScore === "number" && vacancy.matchScore > 0
-      ? vacancy.matchScore
-      : Math.min(99, Math.max(72, computedOverall));
+    knownWeight > 0
+      ? clampScore(knownFactors.reduce((sum, f) => sum + f.score * f.weight, 0) / knownWeight)
+      : 50;
+  const confidence =
+    knownFactors.length >= 4 && knownWeight >= 0.6
+      ? "high"
+      : knownFactors.length >= 2
+      ? "medium"
+      : "low";
+
+  const summaryParts: string[] = [];
+  if (matchedSkills.length > 0) summaryParts.push(`совпало навыков: ${matchedSkills.length}`);
+  if (overlapGroups.length > 0) summaryParts.push(`домен: ${overlapGroups.map((g) => DOMAIN_LABELS[g]).join(", ")}`);
+  if (warnings.length > 0) summaryParts.push(warnings[0].label);
+  const summary =
+    confidence === "low"
+      ? "Мало данных для уверенной оценки: проверьте требования в карточке вакансии."
+      : summaryParts.length > 0
+      ? summaryParts.join("; ")
+      : "Явных совпадений или явных блокеров не найдено.";
 
   return {
     overallScore,
@@ -633,11 +816,14 @@ export function computeExplainableMatch(
       skills: skillsScore,
       domain: domainScore,
       experience: experienceScore,
-      locationFormat: locationFormatScore,
+      locationFormat: locationScore,
       language: languageScore,
       education: educationScore,
     },
     strengths: strengths.slice(0, 5),
     warnings: warnings.slice(0, 3),
+    knownFactors: knownFactors.length,
+    confidence,
+    summary,
   };
 }

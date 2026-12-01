@@ -38,6 +38,11 @@ export interface MatchAnalysis {
   };
   strengths: MatchStrength[];
   warnings: MatchWarning[];
+  /** How many of the six factors had enough real data to be scored. */
+  knownFactors?: number;
+  confidence?: "high" | "medium" | "low";
+  /** One-line evidence-based explanation, safe to show to the user. */
+  summary?: string;
 }
 
 export interface SavedSearchPreset {
@@ -111,6 +116,8 @@ export interface Vacancy {
   matchScore: number;
   matchReason: string;
   matchAnalysis?: MatchAnalysis;
+  /** Real metadata supplied by the source (department, company domain, categories). Not user requirements. */
+  tags?: string[];
   positionType?: PositionType;
   academicDetails?: AcademicDetails;
   source: string;

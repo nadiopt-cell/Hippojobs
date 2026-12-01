@@ -293,17 +293,22 @@ ${v.description}
               <div className="flex items-center gap-2">
                 <Sparkles className="w-4 h-4 text-blue-600" />
                 <h4 className="font-bold text-blue-950 text-xs uppercase tracking-wider">
-                  Объяснимый AI-матчинг ({v.matchScore}% Match)
+                  Объяснимый матчинг ({v.matchScore}% Match)
                 </h4>
               </div>
               <span className="text-[11px] font-semibold text-blue-700 bg-white px-2.5 py-0.5 rounded-full border border-blue-200">
-                Взвешенная оценка по 6 критериям
+                {matchAnalysis ? `Оценка по ${matchAnalysis.knownFactors ?? 0} из 6 факторов` : "Оценка по доступным данным"}
               </span>
             </div>
 
             <p className="text-xs leading-relaxed text-blue-950 font-medium">
-              {v.matchReason}
+              {v.matchReason || "Оценка построена по доступным данным вакансии и профиля."}
             </p>
+            {matchAnalysis?.confidence === "low" && (
+              <p className="text-[11px] text-amber-800">
+                Мало данных: часть требований не указана в вакансии или в вашем профиле.
+              </p>
+            )}
 
             {matchAnalysis && (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
@@ -314,15 +319,19 @@ ${v.description}
                     <span>Почему вакансия подходит вам:</span>
                   </div>
                   <div className="space-y-1.5">
-                    {matchAnalysis.strengths.map((s, i) => (
-                      <div key={i} className="text-xs flex items-start gap-2">
-                        <span className="shrink-0">{s.icon}</span>
-                        <div>
-                          <span className="font-semibold text-slate-900">{s.label}</span>
-                          {s.detail && <p className="text-[11px] text-slate-500">{s.detail}</p>}
+                    {matchAnalysis.strengths.length === 0 ? (
+                      <p className="text-xs text-slate-500">Явных совпадений не найдено.</p>
+                    ) : (
+                      matchAnalysis.strengths.map((s, i) => (
+                        <div key={i} className="text-xs flex items-start gap-2">
+                          <span className="shrink-0">{s.icon}</span>
+                          <div>
+                            <span className="font-semibold text-slate-900">{s.label}</span>
+                            {s.detail && <p className="text-[11px] text-slate-500">{s.detail}</p>}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 </div>
 
@@ -349,7 +358,7 @@ ${v.description}
                   ) : (
                     <div className="bg-emerald-50/80 rounded-xl p-3.5 border border-emerald-200 text-xs text-emerald-900 flex items-center gap-2">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>Стоп-факторов (местный язык, визовые блоки, закрытый дедлайн) не обнаружено.</span>
+                      <span>Явных блокеров (язык, степень, формат) не обнаружено.</span>
                     </div>
                   )}
 

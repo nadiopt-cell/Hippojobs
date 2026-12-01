@@ -205,39 +205,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
         // fallback
       }
     }
-    return [
-      {
-        id: "alert-initial-1",
-        presetId: "saved-gis-remote-eu",
-        presetName: "GIS / Remote / Europe / English",
-        presetIcon: "🌲",
-        timestamp: getFormattedDate(),
-        totalFound: 8,
-        newJobsCount: 3,
-        newPhdCount: 1,
-        newPostdocCount: 1,
-        sourcesCount: 6,
-        topMatches: [
-          {
-            id: "vac-eo-01",
-            title: "Lead Earth Observation Scientist (SAR & Forest Analytics)",
-            company: "LiveEO",
-            url: "https://liveeo-gmbh.jobs.personio.de/",
-            matchScore: 98,
-            positionType: "job",
-          },
-          {
-            id: "vac-phd-ethz-01",
-            title: "Doctoral Researcher (PhD) in Remote Sensing of Forest Ecosystems",
-            company: "ETH Zurich",
-            url: "https://jobs.ethz.ch/",
-            matchScore: 96,
-            positionType: "phd",
-          },
-        ],
-        read: false,
-      },
-    ];
+    return [];
   });
   const [newSearchName, setNewSearchName] = useState("");
   const [showSaveSearchInput, setShowSaveSearchInput] = useState(false);
@@ -400,113 +368,12 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
     }>;
   } | null>(null);
 
-  const fetchBrowserHhFallback = async (queryText: string, mode: SearchMode): Promise<Vacancy[]> => {
-    try {
-      const res = await fetch(
-        `https://api.hh.ru/vacancies?text=${encodeURIComponent(queryText)}&per_page=10&order_by=relevance`
-      );
-      if (!res.ok) return [];
-      const data = await res.json();
-      if (!Array.isArray(data?.items)) return [];
-
-      return data.items.slice(0, 6).map((item: any, idx: number) => {
-        const areaName = item.area?.name || "Не указано";
-        const isRemote =
-          item.schedule?.id === "remote" ||
-          Boolean(item.name && item.name.toLowerCase().includes("удален"));
-        const isKazakhstan =
-          areaName.toLowerCase().includes("алматы") ||
-          areaName.toLowerCase().includes("астана") ||
-          areaName.toLowerCase().includes("казахстан");
-        const directUrl =
-          item.alternate_url ||
-          (isKazakhstan ? `https://hh.kz/vacancy/${item.id}` : `https://hh.ru/vacancy/${item.id}`);
-
-        let salaryText = "Не указано";
-        if (item.salary) {
-          const from = item.salary.from ? item.salary.from.toLocaleString("ru-RU") : "";
-          const to = item.salary.to ? item.salary.to.toLocaleString("ru-RU") : "";
-          const cur = item.salary.currency === "RUR" ? "₽" : item.salary.currency === "KZT" ? "₸" : item.salary.currency || "";
-          if (from && to) salaryText = `${from} - ${to} ${cur}`;
-          else if (from) salaryText = `от ${from} ${cur}`;
-          else if (to) salaryText = `до ${to} ${cur}`;
-        }
-
-        const reqSnippet = (item.snippet?.requirement || "").replace(/<[^>]*>?/gm, "");
-        const respSnippet = (item.snippet?.responsibility || "").replace(/<[^>]*>?/gm, "");
-        const fullDesc = `${reqSnippet} ${respSnippet}`.trim() || `Активная вакансия в ${item.employer?.name || "компании"}.`;
-        const posType = inferPositionType(item.name || "", fullDesc);
-
-        const vObj: Vacancy = {
-          id: `hh-client-${item.id || idx}`,
-          title: item.name || queryText,
-          titleRu: item.name || queryText,
-          company: item.employer?.name || "Не указана",
-          location: `${areaName}${isRemote ? " (Удаленно)" : ""}`,
-          locationRu: `${areaName}${isRemote ? " (Удаленно)" : ""}`,
-          isRemote,
-          workFormat: isRemote ? "remote" : "onsite",
-          region: "cis",
-          positionType: posType,
-          academicDetails: inferAcademicDetails({
-            title: item.name,
-            company: item.employer?.name,
-            description: fullDesc,
-            positionType: posType,
-          }),
-          visaSponsorship: "",
-          visaSponsorshipRu: "",
-          url: directUrl,
-          deadline: "",
-          languageRequirements: "",
-          languageRequirementsRu: "",
-          salaryRange: salaryText,
-          salaryRangeRu: salaryText,
-          keyRequirements: [],
-          keyRequirementsRu: [],
-          matchScore: 92 - idx,
-          matchReason: `Подтвержденная вакансия из HeadHunter (${isKazakhstan ? "hh.kz" : "hh.ru"}) с прямой ссылкой.`,
-          source: isKazakhstan ? "HeadHunter (hh.kz - Прямая ссылка)" : "HeadHunter (hh.ru - Прямая ссылка)",
-          description: fullDesc,
-          descriptionRu: fullDesc,
-          status: "new",
-        };
-
-        const analysis = computeExplainableMatch(vObj, candidateProfile, {
-          role: queryText,
-          keywords,
-          searchMode: mode,
-        });
-        vObj.matchAnalysis = analysis;
-        vObj.matchScore = analysis.overallScore;
-        return vObj;
-      });
-    } catch {
-      return [];
-    }
-  };
-
   const handleRunSourceHealthCheck = async () => {
     setIsCheckingSources(true);
     try {
       const res = await fetch("/api/sources/health");
       const data = await res.json();
       if (data && Array.isArray(data.sources)) {
-        // Also test browser CORS to api.hh.ru if server IP was blocked by HH
-        const hhEntry = data.sources.find((s: any) => s.id === "hh");
-        if (hhEntry && hhEntry.jobsReturned === 0) {
-          const t0 = Date.now();
-          const clientHh = await fetchBrowserHhFallback("GIS Python", "jobs");
-          if (clientHh.length > 0) {
-            hhEntry.status = "online_with_jobs";
-            hhEntry.jobsReturned = clientHh.length;
-            hhEntry.latencyMs = Date.now() - t0;
-            hhEntry.sampleTitle = clientHh[0].title;
-            hhEntry.sampleCompany = clientHh[0].company;
-            hhEntry.sampleUrl = clientHh[0].url;
-            data.totalSampleJobs += clientHh.length;
-          }
-        }
         setSourcesHealthReport(data);
       }
     } catch (err) {
@@ -535,8 +402,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
     setCurrentPage(1);
 
     try {
-      const [response, clientHhJobs] = await Promise.all([
-        fetch("/api/vacancies/search", {
+      const response = await fetch("/api/vacancies/search", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -556,26 +422,13 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                 ? "Strict: No postdocs, no expired deadlines, include direct careers pages and live feed listings"
                 : `Academic Mode (${params.mode.toUpperCase()}): Prioritize fully funded PhD/Postdoc/Research positions at recognized universities & research institutes with verified portals`,
           }),
-        }),
-        fetchBrowserHhFallback(params.role, params.mode),
-      ]);
+      });
 
       const data = await response.json();
       if (data.success && Array.isArray(data.vacancies)) {
-        const hasServerHh = data.vacancies.some((v: Vacancy) =>
-          (v.source || "").toLowerCase().includes("headhunter")
-        );
-        const combined: Vacancy[] =
-          !hasServerHh && clientHhJobs.length > 0
-            ? [...data.vacancies, ...clientHhJobs]
-            : data.vacancies;
-
+        const combined: Vacancy[] = data.vacancies;
         const breakdown: Record<string, number> = { ...(data.sourcesBreakdown || {}) };
-        if (!hasServerHh && clientHhJobs.length > 0) {
-          breakdown["HeadHunter Browser CORS (hh.ru / hh.kz)"] = clientHhJobs.length;
-        }
         setLastSourcesBreakdown(breakdown);
-
         setVacancies(combined);
         if (params.isAlertCheck) {
           const phdCnt = combined.filter((v) => v.positionType === "phd").length;
@@ -2500,9 +2353,14 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                         </span>
                       </button>
 
-                      <div className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-blue-600 text-white font-extrabold text-xs shadow-2xs">
-                        <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                        {vacancy.matchScore}% MATCH
+                      <div className="flex flex-col items-end gap-0.5">
+                        <div className="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-blue-600 text-white font-extrabold text-xs shadow-2xs">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                          {vacancy.matchScore}% MATCH
+                        </div>
+                        {matchAnalysis?.confidence === "low" && (
+                          <span className="text-[10px] text-slate-500">мало данных</span>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2510,13 +2368,19 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                   {/* Academic Summary Strip (if PhD/Postdoc/Research) */}
                   {academicDetails && (
                     <div className="flex items-center gap-2 flex-wrap bg-purple-50/70 border border-purple-200/80 rounded-xl px-3 py-2 text-xs text-purple-950">
-                      <span className="font-bold text-purple-800">
-                        🏛️ {academicDetails.researchField}
-                      </span>
-                      <span>•</span>
-                      <span className="text-emerald-800 font-semibold">
-                        💰 {academicDetails.funding}
-                      </span>
+                      {academicDetails.researchField && (
+                        <>
+                          <span className="font-bold text-purple-800">
+                            🏛️ {academicDetails.researchField}
+                          </span>
+                          <span>•</span>
+                        </>
+                      )}
+                      {academicDetails.funding && (
+                        <span className="text-emerald-800 font-semibold">
+                          💰 {academicDetails.funding}
+                        </span>
+                      )}
                       {academicDetails.contractDuration && (
                         <>
                           <span>•</span>
@@ -2530,17 +2394,28 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                     {displayDescription}
                   </p>
 
-                  {/* Key Tags */}
-                  <div className="flex items-center gap-1.5 flex-wrap">
-                    {displayRequirements.map((req, idx) => (
-                      <span
-                        key={idx}
-                        className="text-[11px] font-medium bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md"
-                      >
-                        {req}
-                      </span>
-                    ))}
-                  </div>
+                  {/* Requirements + real source metadata */}
+                  {(displayRequirements.length > 0 || (vacancy.tags && vacancy.tags.length > 0)) && (
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      {displayRequirements.map((req, idx) => (
+                        <span
+                          key={idx}
+                          className="text-[11px] font-medium bg-slate-100 text-slate-700 px-2 py-0.5 rounded-md"
+                        >
+                          {req}
+                        </span>
+                      ))}
+                      {(vacancy.tags || []).slice(0, 4).map((tag, idx) => (
+                        <span
+                          key={`tag-${idx}`}
+                          title="Метаданные источника (департамент, домен, категория) — не требование к кандидату"
+                          className="text-[11px] bg-white text-slate-500 border border-slate-200 px-2 py-0.5 rounded-md"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
 
                   {/* STAGE 3: EXPLAINABLE MATCHING BLOCK ON CARD (ROADMAP Day 19-20) */}
                   <div className="bg-slate-50/90 rounded-xl p-3 border border-slate-200/80 space-y-2">
@@ -2549,6 +2424,9 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                         <span className="text-[11px] font-bold text-emerald-800 uppercase tracking-wide mr-1">
                           Почему подходит:
                         </span>
+                        {matchAnalysis.strengths.length === 0 && (
+                          <span className="text-[11px] text-slate-500">явных совпадений не найдено</span>
+                        )}
                         {matchAnalysis.strengths.slice(0, 4).map((s, idx) => (
                           <span
                             key={idx}

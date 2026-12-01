@@ -145,7 +145,7 @@ HippoJobs/
 2. Проверка URL (`verifyAndCleanUrl`) по белому списку.
 3. Фильтрация нерелевантных вакансий (общий `isUniversallyRelevantJob`).
 4. Дедупликация «компания + должность».
-5. Сортировка по `matchScore` (до перехода на честный скоринг v2).
+5. Расчёт оценки соответствия по 6 факторам и сортировка по ней (см. §5.1).
 
 ### `POST /api/vacancies/translate`
 Перевод карточки вакансии на русский (titleRu, descriptionRu, keyRequirementsRu и др.).
@@ -185,8 +185,27 @@ HippoJobs/
 Поля: `id`, `title`/`titleRu`, `company`, `location`/`locationRu`, `isRemote`, `workFormat`,
 `visaSponsorship`/`visaSponsorshipRu`, `hasRelocation`, `region`, `url`, `deadline`,
 `languageRequirements`, `localLanguageRequired`, `educationLevel`, `salaryRange`,
-`keyRequirements`/`keyRequirementsRu`, `matchScore`, `matchReason`, `source`,
+`keyRequirements`/`keyRequirementsRu`, `tags[]` (реальные метаданные источника: домен,
+департамент, категория), `matchScore`, `matchReason`, `matchAnalysis`, `source`,
 `description`/`descriptionRu`, `status`.
+
+### 5.1 Explainable matching v2
+
+`computeExplainableMatch` (`src/utils/relevanceEngine.ts`) считает шесть факторов:
+навыки, домен, опыт, язык, образование и формат работы. Правила:
+
+- каждый фактор оценивается только по данным, которые реально есть в вакансии и профиле;
+- если данных нет, фактор помечается как неизвестный и **не участвует** во взвешенном
+  среднем (он не считается ни плюсом, ни минусом);
+- число известных факторов и `confidence` (`high` / `medium` / `low`) возвращаются вместе
+  с оценкой;
+- `matchReason` — это краткое объяснение по фактам, а не текст адаптера;
+- жёстких констант и нижней границы (например, «минимум 72%») нет.
+
+`tags` используются для фильтрации и матчинга, но в интерфейсе показываются как
+«метаданные источника», а не как требования к кандидату.
+
+Тесты: `npm test` (`src/utils/relevanceEngine.test.ts`).
 
 ### `CandidateProfile`
 `fullName`, `targetTitle`, `summary`, `email`, `phone`, `location`, `skills[]`,

@@ -13,7 +13,8 @@
     "start": "cross-env NODE_ENV=production node server.cjs",
     "preview": "vite preview",
     "clean": "node -e \"const fs=require('fs');for(const p of ['dist','server.cjs','server.js'])fs.rmSync(p,{recursive:true,force:true})\"",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "tsx --test src/utils/relevanceEngine.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
