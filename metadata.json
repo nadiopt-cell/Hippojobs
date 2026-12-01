@@ -1,6 +1,6 @@
 {
-  "name": "Hippojobs",
-  "description": "Платформа для поиска работы и отклика на вакансии",
+  "name": "HippoJobs",
+  "description": "HippoJobs — AI career assistant: job & academic search, CV tailoring and application tracker",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

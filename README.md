@@ -5,8 +5,8 @@
 **AI-ассистент для поиска работы: вакансии → анализ → адаптация резюме → отклик**
 
 [![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=white)](https://react.dev)
-[![TypeScript](https://img.shields.io/badge/TypeScript-5.8-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
-[![Vite](https://img.shields.io/badge/Vite-6-646CFF?logo=vite&logoColor=white)](https://vite.dev)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.0-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org)
+[![Vite](https://img.shields.io/badge/Vite-8-646CFF?logo=vite&logoColor=white)](https://vite.dev)
 [![Express](https://img.shields.io/badge/Express-4-000000?logo=express&logoColor=white)](https://expressjs.com)
 [![Gemini](https://img.shields.io/badge/Google%20Gemini-Flash-4285F4?logo=google&logoColor=white)](https://ai.google.dev)
 [![Tailwind](https://img.shields.io/badge/Tailwind%20CSS-4-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
@@ -30,7 +30,7 @@
 
 ### 🔍 Поиск вакансий
 - **Живые источники данных** (параллельный опрос):
-  - HeadHunter — `api.hh.ru` / `hh.kz`
+  - HeadHunter — `api.hh.ru` (вакансии hh.kz доступны по прямым ссылкам)
   - Arbeitnow — `arbeitnow.com/api/job-board-api`
   - Remotive — `remotive.com/api/remote-jobs`
   - Jobicy — `jobicy.com/api/v2/remote-jobs`
@@ -276,6 +276,11 @@ HippoJobs/
 - `GEMINI_API_KEY` используется **только на сервере** и не передаётся в браузер.
 - `.env`, `token.txt` и прочие секреты исключены через `.gitignore`.
 - Все запросы к Gemini идут через серверные `/api/*` маршруты.
+- AI-эндпоинты ограничены rate limit; `x-forwarded-for` не учитывается без явного `TRUST_PROXY`.
+- Пользовательский `baseUrl` проверяется: приватные, loopback и link-local адреса блокируются
+  (включаются только через `ALLOW_PRIVATE_AI_BASE_URL=true` для локального сервера).
+- Файлы резюме: до 10 МБ, проверка сигнатур PDF/DOCX, PDF — не более 50 страниц и 200 тыс. символов.
+- В production включены security-заголовки и CSP, `X-Powered-By` отключён.
 
 ---
 

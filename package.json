@@ -1,7 +1,7 @@
 {
   "name": "hippojobs",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "type": "module",
   "description": "AI career assistant: multi-source job & academic search, CV tailoring, application tracker",
   "engines": {
@@ -26,7 +26,7 @@
     "lucide-react": "^0.546.0",
     "mammoth": "^1.13.0",
     "motion": "^12.23.24",
-    "pdfjs-dist": "^3.11.174",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0"

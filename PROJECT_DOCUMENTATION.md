@@ -1,6 +1,6 @@
 # HippoJobs — техническая документация
 
-> Актуально на 2026-10-30. Версия 0.1.0.
+> Актуально на 2026-12-01. Версия 0.1.1.
 
 Полное описание архитектуры, модулей и API сервиса **HippoJobs** — AI-ассистента для
 международного поиска работы.
@@ -293,7 +293,9 @@ OpenAI-совместимый `/models`. Нужен, чтобы выбрать �
 | `OPENAI_API_KEY` | Нет | Серверный fallback для OpenAI-совместимого провайдера |
 | `OPENAI_BASE_URL` | Нет | Base URL провайдера (по умолчанию `https://api.openai.com/v1`) |
 | `OPENAI_MODEL` | Нет | Модель OpenAI-совместимого провайдера |
-| `REQUIRE_USER_AI_KEY` | Нет | `true` — использовать только ключ пользователя (BYOK), без серверного fallback |
+| `REQUIRE_USER_AI_KEY` | Нет | `true` — использовать только ключ пользователя (BYOK); безопасный дефолт |
+| `TRUST_PROXY` | Нет | Число доверенных прокси для `req.ip`; пусто — заголовкам не доверяем |
+| `ALLOW_PRIVATE_AI_BASE_URL` | Нет | `true` — разрешить локальные/приватные `baseUrl` для BYOK |
 | `PORT` | Нет | Порт сервера (по умолчанию 3000) |
 | `NODE_ENV` | Нет | `development` / `production` |
 
@@ -313,7 +315,11 @@ OpenAI-совместимый `/models`. Нужен, чтобы выбрать �
   вызов и не сохраняется на сервере; ошибки проходят через `redactSecrets`.
 - Поддерживаются Google AI и любые OpenAI-совместимые API (`/chat/completions`, JSON mode).
 - `/api/ai-test` проверяет ключ, `/api/ai-models` показывает доступные модели, `/api/ai-status` сообщает о серверном fallback.
-- AI-эндпоинты ограничены rate limit и отдают `Cache-Control: no-store`.
+- AI-эндпоинты и поиск ограничены rate limit; `Cache-Control: no-store` на всех `/api`.
+- `baseUrl` проверяется на приватные/loopback/link-local адреса (DNS lookup); тело ответа
+  провайдера не возвращается клиенту.
+- Резюме: 10 МБ, проверка сигнатур PDF/DOCX, до 50 страниц PDF и 200 тыс. символов.
+- Security-заголовки и CSP в production; `X-Powered-By` отключён.
 
 ### Временно отключено
 - **Google Drive и Firebase Auth** — интеграция удалена, будет настроена позже.
