@@ -608,11 +608,21 @@ export interface JobSourceAdapter {
 }
 
 // 1. HeadHunter Source (api.hh.ru/vacancies with multi-query & dedup)
+type SourceDiagnostic = {
+  status: "ok" | "forbidden" | "error" | "unknown";
+  httpStatus?: number;
+  error?: string;
+  checkedAt: string;
+};
+
+let headHunterDiagnostic: SourceDiagnostic = { status: "unknown", checkedAt: new Date().toISOString() };
+
 const HeadHunterSource: JobSourceAdapter = {
   id: "hh",
   name: "HeadHunter (hh.ru / hh.kz)",
   async search(ctx: SearchQueryContext): Promise<any[]> {
     try {
+      headHunterDiagnostic = { status: "unknown", checkedAt: new Date().toISOString() };
       const allTokens = `${ctx.role} ${ctx.keywords} ${ctx.candidateSkills}`
         .toLowerCase()
         .split(/[\s,/\-_():;|]+/)
@@ -643,7 +653,17 @@ const HeadHunterSource: JobSourceAdapter = {
           `https://api.hh.ru/vacancies?text=${encodeURIComponent(q)}&per_page=15&order_by=relevance`,
           { headers, signal: AbortSignal.timeout(6500) }
         );
-        if (!res.ok) continue;
+        if (!res.ok) {
+          if (headHunterDiagnostic.status !== "ok") {
+            headHunterDiagnostic = {
+              status: res.status === 403 ? "forbidden" : "error",
+              httpStatus: res.status,
+              checkedAt: new Date().toISOString(),
+            };
+          }
+          continue;
+        }
+        headHunterDiagnostic = { status: "ok", httpStatus: res.status, checkedAt: new Date().toISOString() };
         const data = (await res.json()) as any;
         if (Array.isArray(data?.items)) {
           for (const item of data.items) {
@@ -740,6 +760,13 @@ const HeadHunterSource: JobSourceAdapter = {
         };
       });
     } catch (err: any) {
+      if (headHunterDiagnostic.status !== "ok") {
+        headHunterDiagnostic = {
+          status: "error",
+          error: err?.message || String(err),
+          checkedAt: new Date().toISOString(),
+        };
+      }
       console.warn("HeadHunterSource failed:", err.message);
       return [];
     }
@@ -2492,7 +2519,17 @@ app.get("/api/sources/health", async (_req, res) => {
         return {
           id: source.id,
           name: source.name,
-          status: items.length > 0 ? "online_with_jobs" : source.id === "usajobs_gov" && !process.env.USAJOBS_API_KEY ? "optional_key_missing" : source.id === "hh" ? "blocked_or_empty" : "online_empty_for_query",
+          status:
+            items.length > 0
+              ? "online_with_jobs"
+              : source.id === "usajobs_gov" && !process.env.USAJOBS_API_KEY
+              ? "optional_key_missing"
+              : source.id === "hh" && headHunterDiagnostic.status === "forbidden"
+              ? "unavailable_403"
+              : source.id === "hh" && headHunterDiagnostic.status === "error"
+              ? "unavailable_error"
+              : "online_empty_for_query",
+          diagnostics: source.id === "hh" ? headHunterDiagnostic : undefined,
           jobsReturned: items.length,
           latencyMs: Date.now() - t0,
           sampleTitle: items[0]?.title || null,
@@ -2754,6 +2791,9 @@ app.post("/api/vacancies/search", async (req, res) => {
       totalFound: finalVacancies.length,
       companiesCount: companiesSet.size,
       sourcesBreakdown,
+      sourceDiagnostics: sourcesToQuery.some((source) => source.id === "hh")
+        ? { hh: headHunterDiagnostic }
+        : {},
       searchMode: mode,
       date: currentDate,
     });

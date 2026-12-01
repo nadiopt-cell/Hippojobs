@@ -151,6 +151,7 @@ OpenAI-совместимый `/models`. Нужен, чтобы выбрать �
   "totalFound": 18,
   "companiesCount": 14,
   "sourcesBreakdown": { "HeadHunter (hh.ru - Прямая ссылка)": 6 },
+  "sourceDiagnostics": { "hh": { "status": "ok", "httpStatus": 200 } },
   "date": "2026-10-30"
 }
 ```

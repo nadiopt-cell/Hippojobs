@@ -30,7 +30,8 @@
 
 ### 🔍 Поиск вакансий
 - **Живые источники данных** (параллельный опрос):
-  - HeadHunter — `api.hh.ru` (вакансии hh.kz доступны по прямым ссылкам)
+  - HeadHunter — `api.hh.ru` (вакансии hh.kz доступны по прямым ссылкам). Если API отвечает 403,
+    в выдаче показывается предупреждение: нужен `HH_ACCESS_TOKEN` или другая сеть.
   - Arbeitnow — `arbeitnow.com/api/job-board-api`
   - Remotive — `remotive.com/api/remote-jobs`
   - Jobicy — `jobicy.com/api/v2/remote-jobs`

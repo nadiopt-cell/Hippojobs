@@ -214,6 +214,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
   const [autoPollingEnabled, setAutoPollingEnabled] = useState<boolean>(false);
   const [isPollingAll, setIsPollingAll] = useState<boolean>(false);
   const [lastSourcesBreakdown, setLastSourcesBreakdown] = useState<Record<string, number> | null>(null);
+  const [lastSourceDiagnostics, setLastSourceDiagnostics] = useState<Record<string, any> | null>(null);
 
   useEffect(() => {
     localStorage.setItem("hippo_saved_searches", JSON.stringify(savedSearches));
@@ -439,6 +440,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
         const combined: Vacancy[] = data.vacancies;
         const breakdown: Record<string, number> = { ...(data.sourcesBreakdown || {}) };
         setLastSourcesBreakdown(breakdown);
+        setLastSourceDiagnostics(data.sourceDiagnostics || null);
         setVacancies(combined);
         if (params.isAlertCheck) {
           const phdCnt = combined.filter((v) => v.positionType === "phd").length;
@@ -1487,6 +1489,11 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                   >
                     <span>{source.flag}</span>
                     <span>{source.name}</span>
+                    {source.id === "hh" && (
+                      <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1 rounded">
+                        токен
+                      </span>
+                    )}
                     {isSelected ? (
                       <Check className="w-3 h-3 text-blue-600" />
                     ) : (
@@ -1523,6 +1530,8 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                           className={`px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${
                             src.jobsReturned > 0
                               ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
+                              : src.status.startsWith("unavailable")
+                              ? "bg-red-500/20 text-red-300 border border-red-500/30"
                               : src.status === "optional_key_missing"
                               ? "bg-slate-700 text-slate-300"
                               : "bg-blue-500/20 text-blue-300 border border-blue-500/30"
@@ -1530,6 +1539,10 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                         >
                           {src.jobsReturned > 0
                             ? `200 OK · ${src.jobsReturned} вак.`
+                            : src.status === "unavailable_403"
+                            ? "403 · Недоступен"
+                            : src.status.startsWith("unavailable")
+                            ? "Ошибка"
                             : src.status === "optional_key_missing"
                             ? "Опц. ключ .env"
                             : "200 OK · Online"}
@@ -1537,7 +1550,11 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                       </div>
                       <div className="text-[10px] text-slate-400 flex items-center justify-between">
                         <span className="truncate">
-                          {src.sampleTitle ? `${src.sampleCompany}: ${src.sampleTitle}` : "Доступен (0 совпадений по тест-фильтру)"}
+                          {src.sampleTitle
+                            ? `${src.sampleCompany}: ${src.sampleTitle}`
+                            : src.status.startsWith("unavailable")
+                            ? "Недоступен: нужен HH_ACCESS_TOKEN или другая сеть"
+                            : "Доступен (0 совпадений по тест-фильтру)"}
                         </span>
                         <span className="shrink-0 ml-1 font-mono text-slate-500">{src.latencyMs}ms</span>
                       </div>
@@ -2616,7 +2633,17 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
           );
         })}
 
-        {filteredVacancies.length === 0 && !isLoading && (
+        {!isLoading && lastSourceDiagnostics?.hh?.status === "forbidden" && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl px-4 py-3 flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+          <span>
+            <b>HeadHunter недоступен (HTTP 403).</b> Его результаты не включены. Добавьте{" "}
+            <code>HH_ACCESS_TOKEN</code> в <code>.env</code> или используйте другую сеть.
+          </span>
+        </div>
+      )}
+
+      {filteredVacancies.length === 0 && !isLoading && (
           <div className="text-center py-12 bg-white rounded-2xl border border-slate-200 p-8 space-y-4">
             <div className="w-14 h-14 rounded-2xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center mx-auto shadow-xs">
               <Search className="w-7 h-7" />
