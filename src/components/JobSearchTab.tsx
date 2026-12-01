@@ -734,12 +734,15 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
         setCandidateProfile(data.profile);
         setRole(data.profile.targetTitle || role);
         setKeywords(data.profile.skills?.slice(0, 6).join(", ") || keywords);
+        const parsedTitle = data.profile.targetTitle
+          ? `Целевая позиция: ${data.profile.targetTitle}.`
+          : "Целевая позиция не распознана — заполните её вручную.";
         setParseSuccessMsg(
           data.isFallback
             ? data.fallbackReason === "ai_key_required"
-              ? "Резюме разобрано без AI (эвристика). Проверьте контакты и навыки; подключите ключ для точного разбора."
-              : "AI-провайдер недоступен (ключ или регион). Резюме разобрано эвристикой; проверьте данные."
-            : `Резюме ${data.profile.fullName || ""} успешно проанализировано и загружено!`
+              ? `Резюме разобрано без AI (эвристика). ${parsedTitle} Проверьте навыки и подключите ключ для точного разбора.`
+              : `AI-провайдер недоступен (ключ или регион). ${parsedTitle} Проверьте данные.`
+            : `Резюме ${data.profile.fullName || ""} разобрано. ${parsedTitle}`
         );
 
         setTimeout(() => {

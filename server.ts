@@ -2902,6 +2902,21 @@ Return a JSON object with:
 // Heuristic fallback parser for resumes when AI is unavailable.
 // It must never invent experience, education, languages or contact details:
 // only values that can be read from the text are returned.
+const TITLE_HINTS =
+  /\b(engineer|developer|programmer|analyst|scientist|manager|researcher|specialist|consultant|architect|lead|head|director|officer|designer|administrator|professor|lecturer|phd|postdoc|intern|geospatial|gis|remote\s*sensing|data|devops|qa|product|project|finance|accountant|marketer|sales|инженер|разработчик|аналитик|уч[её]ный|исследователь|менеджер|специалист|консультант|архитектор|руководитель|директор|дизайнер|преподаватель|аспирант|стаж[её]р)\b/i;
+const SECTION_HEADERS =
+  /^(о\s*себе|обо\s*мне|навыки|skills|experience|опыт|образование|education|проекты|projects|контакты|contacts|summary|profile|about)\b/i;
+
+function looksLikeJobTitle(line: string): boolean {
+  const l = line.trim();
+  if (l.length < 3 || l.length > 90) return false;
+  if (l.includes("@")) return false;
+  if (/^(email|phone|location|адрес|телефон|linkedin|github)/i.test(l)) return false;
+  if (SECTION_HEADERS.test(l)) return false;
+  if ((l.match(/,/g) || []).length >= 2) return false;
+  if (/:$/.test(l)) return false;
+  return TITLE_HINTS.test(l);
+}
 function parseResumeFallback(rawText: string = "", _fileName: string = "") {
   const text = rawText || "";
   const lines = text
@@ -2931,14 +2946,8 @@ function parseResumeFallback(rawText: string = "", _fileName: string = "") {
   const fullName = nameLine ? nameLine.replace(/^#+\s*/, "").trim() : "";
 
   const nameIndex = nameLine ? lines.indexOf(nameLine) : -1;
-  const titleLine = lines
-    .slice(nameIndex + 1)
-    .find(
-      (l) =>
-        l.length < 80 &&
-        !l.includes("@") &&
-        !/email|phone|location|адрес|телефон|linkedin|github/i.test(l)
-    );
+  const titleStart = nameIndex >= 0 ? nameIndex + 1 : 0;
+  const titleLine = lines.slice(titleStart, titleStart + 6).find(looksLikeJobTitle);
   const targetTitle = titleLine ? titleLine.replace(/^#+\s*/, "").trim() : "";
 
   const KNOWN_SKILLS = [
