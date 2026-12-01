@@ -18,6 +18,9 @@
 - Все API-маршруты живут в `server.ts` под `/api/*`.
 - Все вызовы Gemini SDK ОБЯЗАНЫ выполняться на сервере через `@google/genai`.
 - Секрет `process.env.GEMINI_API_KEY` доступен только серверу.
+- BYOK: ключ пользователя приходит в `aiOverride`, используется на один запрос, не сохраняется
+  и не логируется. Серверный `GEMINI_API_KEY` — только fallback. Ошибки провайдера обязаны
+  проходить через `redactSecrets` (`src/utils/aiSecurity.ts`).
 
 ### 3. Vacancy Data Integrity (критично)
 - **НИКОГДА** не генерировать фейковые вакансии, несуществующие URL или mock-эндпоинты.
@@ -83,9 +86,14 @@ Gemini **не генерирует вакансии**: он использует
 ## Environment
 
 ```env
-GEMINI_API_KEY="..."   # обязателен, только сервер
-PORT=3000              # опционально
-NODE_ENV=development   # development | production
+# Server-side fallback keys (optional, BYOK works without them)
+GEMINI_API_KEY="..."
+OPENAI_API_KEY=""
+OPENAI_BASE_URL="https://api.openai.com/v1"
+OPENAI_MODEL="gpt-4o-mini"
+REQUIRE_USER_AI_KEY="false"
+PORT=3000
+NODE_ENV=development
 ```
 
 Секреты (`.env`, `token.txt`) исключены через `.gitignore`.

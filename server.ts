@@ -11,6 +11,7 @@ import {
   isUniversallyRelevantJob,
 } from "./src/utils/relevanceEngine";
 import { SearchMode } from "./src/types";
+import { AiOverride, AiProvider, redactSecrets, sanitizeAiOverride } from "./src/utils/aiSecurity";
 
 function stripHtml(input: string = ""): string {
   return decodeHtmlEntities(String(input).replace(/<[^>]+>/g, " "))
@@ -44,18 +45,43 @@ const PORT = 3000;
 
 app.use(express.json({ limit: "15mb" }));
 
-// Server-side Gemini initialization with user-agent
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY || "",
-  httpOptions: {
-    headers: {
-      "User-Agent": "aistudio-build",
-    },
-  },
-});
+// ── AI providers: server env keys + per-user BYOK ─────────────────────────
+const GEMINI_PRIMARY_MODEL = process.env.GEMINI_MODEL || "gemini-3.8-flash";
+const GEMINI_FALLBACK_MODEL = process.env.GEMINI_FALLBACK_MODEL || "gemini-3.1-flash-lite";
+const OPENAI_BASE_URL = (process.env.OPENAI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
+const OPENAI_MODEL = process.env.OPENAI_MODEL || "gpt-4o-mini";
+const REQUIRE_USER_AI_KEY = process.env.REQUIRE_USER_AI_KEY === "true";
+
+const SERVER_AI_PROVIDER: AiProvider | null =
+  process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 0
+    ? "gemini"
+    : process.env.OPENAI_API_KEY && process.env.OPENAI_API_KEY.trim().length > 0
+    ? "openai"
+    : null;
+
+class AiNotConfiguredError extends Error {
+  readonly code = "ai_key_required";
+  constructor() {
+    super("AI key is not configured");
+    this.name = "AiNotConfiguredError";
+  }
+}
+
+/** Server-side Gemini client, created lazily so an empty key does not warn on boot. */
+let _serverAiClient: GoogleGenAI | null = null;
+function getServerAiClient(): GoogleGenAI {
+  if (!_serverAiClient) {
+    _serverAiClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY || "",
+      httpOptions: { headers: { "User-Agent": "hippojobs/0.1" } },
+    });
+  }
+  return _serverAiClient;
+}
 
 /**
- * Resilient Gemini Content Generator with Exponential Backoff & Model Fallback
+ * Resilient Gemini Content Generator with Exponential Backoff & Model Fallback.
+ * `client` allows a per-request BYOK client instead of the server key.
  */
 async function generateContentWithResilience(params: {
   contents: any;
@@ -63,10 +89,12 @@ async function generateContentWithResilience(params: {
   primaryModel?: string;
   fallbackModels?: string[];
   maxRetriesPerModel?: number;
+  client?: GoogleGenAI;
 }) {
+  const genaiClient = params.client || getServerAiClient();
   const modelsToTry = [
-    params.primaryModel || "gemini-3.8-flash",
-    ...(params.fallbackModels || ["gemini-3.1-flash-lite"]),
+    params.primaryModel || GEMINI_PRIMARY_MODEL,
+    ...(params.fallbackModels || [GEMINI_FALLBACK_MODEL]),
   ];
 
   let lastError: any = null;
@@ -75,42 +103,35 @@ async function generateContentWithResilience(params: {
     const maxRetries = params.maxRetriesPerModel ?? 1;
     for (let attempt = 0; attempt <= maxRetries; attempt++) {
       try {
-        const response = await ai.models.generateContent({
+        return await genaiClient.models.generateContent({
           model,
           contents: params.contents,
           config: params.config,
         });
-        return response;
       } catch (err: any) {
         lastError = err;
-        const errMsg =
-          err?.message || (typeof err === "object" ? JSON.stringify(err) : String(err));
+        const errMsg = redactSecrets(
+          err?.message || (typeof err === "object" ? JSON.stringify(err) : String(err))
+        );
 
         const isQuotaExhausted =
           errMsg.includes("429") ||
           errMsg.includes("RESOURCE_EXHAUSTED") ||
           errMsg.includes("exceeded your current quota");
         const isServerBusy =
-          errMsg.includes("503") ||
-          errMsg.includes("UNAVAILABLE") ||
-          errMsg.includes("high demand");
+          errMsg.includes("503") || errMsg.includes("UNAVAILABLE") || errMsg.includes("high demand");
 
         if (isQuotaExhausted) {
-          console.warn(
-            `[Gemini Quota 429] Model ${model} quota reached, switching immediately to next available model...`
-          );
+          console.warn(`[Gemini] model ${model} quota reached, switching model...`);
           break;
         }
 
         if (isServerBusy && attempt < maxRetries) {
-          const delayMs = (attempt + 1) * 1000 + Math.floor(Math.random() * 300);
-          await new Promise((r) => setTimeout(r, delayMs));
+          await new Promise((r) => setTimeout(r, (attempt + 1) * 1000 + Math.floor(Math.random() * 300)));
           continue;
         }
 
-        console.warn(
-          `[Gemini Fallback] Moving to next model from ${model} after: ${errMsg.slice(0, 80)}`
-        );
+        console.warn(`[Gemini] ${model} failed: ${errMsg.slice(0, 120)}`);
         break;
       }
     }
@@ -120,6 +141,169 @@ async function generateContentWithResilience(params: {
     lastError ||
     new Error("Сервис ИИ временно недоступен. Используется локальный адаптивный генератор.")
   );
+}
+
+function resolveAiProvider(override: AiOverride | null): AiProvider | null {
+  if (REQUIRE_USER_AI_KEY && !override) return null;
+  return override?.provider || SERVER_AI_PROVIDER;
+}
+
+function parseJsonLoose(text: string): any {
+  const cleaned = String(text || "")
+    .replace(/^\s*```(?:json)?\s*/i, "")
+    .replace(/\s*```\s*$/, "");
+  return JSON.parse(cleaned);
+}
+
+/**
+ * Provider-agnostic structured JSON generation.
+ * - gemini: native SDK with responseSchema
+ * - openai: any OpenAI-compatible /chat/completions endpoint (json_object mode)
+ */
+async function callAIJSON(
+  params: {
+    system: string;
+    prompt: string;
+    schema?: any;
+    primaryModel?: string;
+    fallbackModels?: string[];
+  },
+  override: AiOverride | null
+): Promise<any> {
+  const provider = resolveAiProvider(override);
+  if (!provider) throw new AiNotConfiguredError();
+
+  if (provider === "openai") {
+    const baseUrl = override?.baseUrl || OPENAI_BASE_URL;
+    const model = override?.model || OPENAI_MODEL;
+    const apiKey = override?.apiKey || process.env.OPENAI_API_KEY;
+    if (!apiKey) throw new AiNotConfiguredError();
+
+    const res = await fetch(`${baseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify({
+        model,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: `${params.system} Return only valid JSON.` },
+          { role: "user", content: params.prompt },
+        ],
+      }),
+      signal: AbortSignal.timeout(120000),
+    });
+    if (!res.ok) {
+      const body = redactSecrets(await res.text().catch(() => ""));
+      throw new Error(`OpenAI-compatible API HTTP ${res.status}: ${body.slice(0, 200)}`);
+    }
+    const data = (await res.json()) as any;
+    return parseJsonLoose(data?.choices?.[0]?.message?.content || "{}");
+  }
+
+  const client = override
+    ? new GoogleGenAI({
+        apiKey: override.apiKey,
+        httpOptions: { headers: { "User-Agent": "hippojobs/0.1" } },
+      })
+    : getServerAiClient();
+
+  const response = await generateContentWithResilience({
+    contents: params.prompt,
+    config: {
+      systemInstruction: params.system,
+      responseMimeType: "application/json",
+      ...(params.schema ? { responseSchema: params.schema } : {}),
+    },
+    primaryModel: override?.model || params.primaryModel || GEMINI_PRIMARY_MODEL,
+    fallbackModels: override ? [] : params.fallbackModels || [GEMINI_FALLBACK_MODEL],
+    client,
+  });
+  return parseJsonLoose(response.text || "{}");
+}
+
+// ── Rate limiting for AI endpoints (protects the server even with BYOK) ──
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const AI_RATE_LIMITS: Record<string, number> = {
+  "/api/tailor": 6,
+  "/api/resume/parse": 8,
+  "/api/vacancies/translate": 20,
+  "/api/ai-test": 10,
+};
+const rateLimitCounters = new Map<string, { windowStart: number; count: number }>();
+
+function aiRateLimiter(req: any, res: any, next: () => void): void {
+  const maxRequests = AI_RATE_LIMITS[req.path];
+  if (!maxRequests) return next();
+
+  const ip = (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() || req.ip || "unknown";
+  const key = `${req.path}:${ip}`;
+  const now = Date.now();
+  let entry = rateLimitCounters.get(key);
+  if (!entry || now - entry.windowStart > RATE_LIMIT_WINDOW_MS) {
+    entry = { windowStart: now, count: 0 };
+    rateLimitCounters.set(key, entry);
+  }
+  entry.count += 1;
+
+  if (rateLimitCounters.size > 1000) {
+    for (const [k, v] of rateLimitCounters) {
+      if (now - v.windowStart > RATE_LIMIT_WINDOW_MS) rateLimitCounters.delete(k);
+    }
+  }
+
+  if (entry.count > maxRequests) {
+    res.status(429).json({
+      success: false,
+      error: "Слишком много AI-запросов. Подождите минуту и попробуйте снова.",
+    });
+    return;
+  }
+  next();
+}
+
+const AI_PATHS = new Set(Object.keys(AI_RATE_LIMITS));
+app.use((req, res, next) => {
+  if (AI_PATHS.has(req.path)) res.setHeader("Cache-Control", "no-store");
+  next();
+});
+app.use(aiRateLimiter);
+
+// ── Local PDF text extraction (works with any AI provider, no network) ──
+let _pdfjsLib: any = null;
+async function getPdfjsLib(): Promise<any> {
+  if (!_pdfjsLib) {
+    const originalWarn = console.warn;
+    console.warn = (...args: any[]) => {
+      if (String(args[0] ?? "").includes("polyfill")) return;
+      originalWarn(...args);
+    };
+    try {
+      _pdfjsLib = await import("pdfjs-dist/legacy/build/pdf.js");
+    } finally {
+      console.warn = originalWarn;
+    }
+  }
+  return _pdfjsLib;
+}
+
+async function extractPdfText(buffer: Buffer): Promise<string> {
+  const pdfjsLib = await getPdfjsLib();
+  const doc = await pdfjsLib.getDocument({
+    data: new Uint8Array(buffer),
+    useSystemFonts: true,
+    isEvalSupported: false,
+  }).promise;
+  try {
+    const pages: string[] = [];
+    for (let i = 1; i <= doc.numPages; i++) {
+      const page = await doc.getPage(i);
+      const content = await page.getTextContent();
+      pages.push(content.items.map((it: any) => it.str + (it.hasEOL ? "\n" : "")).join(""));
+    }
+    return pages.join("\n");
+  } finally {
+    await doc.destroy();
+  }
 }
 
 // Helper to infer regional and requirement traits
@@ -2126,6 +2310,71 @@ app.get("/api/health", (_req, res) => {
   });
 });
 
+app.get("/api/ai-status", (_req, res) => {
+  res.json({
+    aiEnabled: SERVER_AI_PROVIDER !== null,
+    serverKey: SERVER_AI_PROVIDER !== null,
+    provider: SERVER_AI_PROVIDER,
+    model:
+      SERVER_AI_PROVIDER === "openai"
+        ? OPENAI_MODEL
+        : SERVER_AI_PROVIDER === "gemini"
+        ? GEMINI_PRIMARY_MODEL
+        : null,
+    requireUserKey: REQUIRE_USER_AI_KEY,
+  });
+});
+
+/**
+ * Validates a user-supplied key with a tiny generation request.
+ * The key is used once and never stored or logged.
+ */
+app.post("/api/ai-test", async (req, res) => {
+  const override = sanitizeAiOverride(req.body?.aiOverride || req.body);
+  if (!override) {
+    return res.status(400).json({ success: false, error: "Передайте ключ и провайдера" });
+  }
+  try {
+    if (override.provider === "openai") {
+      const baseUrl = override.baseUrl || OPENAI_BASE_URL;
+      const model = override.model || OPENAI_MODEL;
+      const r = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${override.apiKey}` },
+        body: JSON.stringify({
+          model,
+          max_tokens: 5,
+          messages: [{ role: "user", content: "Reply with exactly: OK" }],
+        }),
+        signal: AbortSignal.timeout(20000),
+      });
+      if (!r.ok) {
+        return res.status(400).json({
+          success: false,
+          error: `API отклонил ключ (HTTP ${r.status}). Проверьте ключ, модель и Base URL.`,
+        });
+      }
+      return res.json({ success: true, provider: "openai", model });
+    }
+
+    const client = new GoogleGenAI({
+      apiKey: override.apiKey,
+      httpOptions: { headers: { "User-Agent": "hippojobs/0.1" } },
+    });
+    const r = await client.models.generateContent({
+      model: override.model || GEMINI_PRIMARY_MODEL,
+      contents: "Reply with exactly: OK",
+    });
+    if (!r.text) throw new Error("Пустой ответ от Google AI");
+    return res.json({ success: true, provider: "gemini", model: override.model || GEMINI_PRIMARY_MODEL });
+  } catch (err: any) {
+    return res.status(400).json({
+      success: false,
+      error: `Ключ не работает: ${redactSecrets(err?.message || err).slice(0, 200)}`,
+    });
+  }
+});
+
 // Live Diagnostic Check for All Aggregators
 app.get("/api/sources/health", async (_req, res) => {
   const testCtx: SearchQueryContext = {
@@ -2431,8 +2680,10 @@ app.post("/api/vacancies/translate", async (req, res) => {
       location,
       visaSponsorship,
       languageRequirements,
+      aiOverride,
     } = req.body;
 
+    const override = sanitizeAiOverride(aiOverride);
     const prompt = `You are a professional technical translator specializing in international recruitment, Earth Observation, GIS, and academic careers.
 Translate the following job vacancy details into fluent, natural Russian.
 Keep technical terminology (Python, TypeScript, Docker, Sentinel-2, SAR, LiDAR, AWS, PyTorch, GIS, PhD, Postdoc) intact.
@@ -2452,22 +2703,32 @@ Return a JSON object with:
 - languageRequirementsRu (string)
 - keyRequirementsRu (array of strings)`;
 
-    const aiRes = await generateContentWithResilience({
-      primaryModel: "gemini-3.1-flash-lite",
-      fallbackModels: ["gemini-3.8-flash"],
-      contents: prompt,
-      config: {
-        systemInstruction:
-          "You are a professional technical recruiter and translator. Return valid JSON only.",
-        responseMimeType: "application/json",
-      },
-    }).catch(() => null);
+    let translation: any = null;
+    let fallbackReason: "ai_key_required" | "provider_error" = "ai_key_required";
+    try {
+      translation = await callAIJSON(
+        {
+          system: "You are a professional technical recruiter and translator. Return valid JSON.",
+          prompt,
+          primaryModel: GEMINI_FALLBACK_MODEL,
+          fallbackModels: [GEMINI_PRIMARY_MODEL],
+        },
+        override
+      );
+    } catch (err: any) {
+      fallbackReason = err instanceof AiNotConfiguredError ? "ai_key_required" : "provider_error";
+      if (fallbackReason === "provider_error") {
+        console.warn("[translate] AI unavailable:", redactSecrets(err?.message || err).slice(0, 160));
+      }
+    }
 
-    if (aiRes && aiRes.text) {
-      try {
-        const parsed = JSON.parse(aiRes.text);
-        return res.json({ success: true, translation: parsed });
-      } catch (_e) {}
+    if (translation && typeof translation === "object") {
+      return res.json({
+        success: true,
+        translation,
+        aiUsed: true,
+        provider: resolveAiProvider(override),
+      });
     }
 
     const fallback = generateRussianMeta({
@@ -2489,13 +2750,17 @@ Return a JSON object with:
         languageRequirementsRu: fallback.languageRequirementsRu,
         keyRequirementsRu: fallback.keyRequirementsRu,
       },
+      aiUsed: false,
+      provider: null,
+      fallbackReason,
     });
   } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: redactSecrets(err?.message || "translate failed") });
   }
 });
-
-// Heuristic fallback parser for resumes when AI is unavailable
+// Heuristic fallback parser for resumes when AI is unavailable.
+// It must never invent experience, education, languages or contact details:
+// only values that can be read from the text are returned.
 function parseResumeFallback(rawText: string = "", _fileName: string = "") {
   const text = rawText || "";
   const lines = text
@@ -2504,72 +2769,67 @@ function parseResumeFallback(rawText: string = "", _fileName: string = "") {
     .filter(Boolean);
 
   const emailMatch = text.match(/[\w.-]+@[\w.-]+\.[a-zA-Z]{2,}/);
-  const email = emailMatch ? emailMatch[0] : "candidate@example.com";
+  const email = emailMatch ? emailMatch[0] : "";
 
-  const phoneMatch = text.match(/(\+?\d[\d\s\-()]{7,}\d)/);
-  const phone = phoneMatch ? phoneMatch[0].trim() : "+7 (777) 000-00-00";
-
-  let fullName = "Candidate";
-  if (lines.length > 0) {
-    const firstNonHeader = lines.find(
-      (l) =>
-        l.length < 50 &&
-        !l.toLowerCase().includes("resume") &&
-        !l.toLowerCase().includes("резюме") &&
-        !l.includes("@")
-    );
-    if (firstNonHeader) {
-      fullName = firstNonHeader.replace(/^[#*\s]+/, "").trim();
-    }
+  // Avoid treating a year range like "2019 - 2024" as a phone number.
+  const phoneCandidate = text.match(/(\+?\d[\d\s\-()]{8,}\d)/);
+  let phone = "";
+  if (phoneCandidate) {
+    const digits = phoneCandidate[0].replace(/\D/g, "");
+    if (digits.length >= 10 && digits.length <= 15) phone = phoneCandidate[0].trim();
   }
 
-  const KNOWN_SKILLS = [
-    "Python", "GIS", "Remote Sensing", "Forestry", "Sentinel-2", "SAR", "GDAL", "QGIS", "ArcGIS",
-    "Google Earth Engine", "PyTorch", "LiDAR", "R", "TypeScript", "JavaScript", "React", "Next.js",
-    "Node.js", "PostgreSQL", "Docker", "Kubernetes", "AWS", "GCP", "CI/CD", "Git",
-  ];
-  const detectedSkills = KNOWN_SKILLS.filter((s) =>
-    new RegExp(`\\b${s.replace(".", "\\.")}\\b`, "i").test(text)
+  const nameLine = lines.find(
+    (l) =>
+      l.length >= 2 &&
+      l.length < 60 &&
+      !l.includes("@") &&
+      !/\d{4}/.test(l) &&
+      !/resume|резюме|curriculum/i.test(l)
   );
-  const skills =
-    detectedSkills.length > 0
-      ? detectedSkills
-      : ["Python", "GIS", "Remote Sensing", "TypeScript", "React", "PostgreSQL", "Docker"];
+  const fullName = nameLine ? nameLine.replace(/^#+\s*/, "").trim() : "";
+
+  const nameIndex = nameLine ? lines.indexOf(nameLine) : -1;
+  const titleLine = lines
+    .slice(nameIndex + 1)
+    .find(
+      (l) =>
+        l.length < 80 &&
+        !l.includes("@") &&
+        !/email|phone|location|адрес|телефон|linkedin|github/i.test(l)
+    );
+  const targetTitle = titleLine ? titleLine.replace(/^#+\s*/, "").trim() : "";
+
+  const KNOWN_SKILLS = [
+    "Python", "GIS", "Remote Sensing", "Forestry", "Sentinel-2", "Sentinel-1", "SAR", "GDAL", "QGIS", "ArcGIS",
+    "Google Earth Engine", "PyTorch", "TensorFlow", "LiDAR", "R", "TypeScript", "JavaScript", "React", "Next.js",
+    "Node.js", "PostgreSQL", "PostGIS", "Docker", "Kubernetes", "AWS", "GCP", "Azure", "CI/CD", "Git", "SQL",
+    "JavaScript", "Vue", "Angular", "Java", "Go", "C++", "Rust", "Kotlin", "Swift",
+  ];
+  const skills = KNOWN_SKILLS.filter((s) =>
+    new RegExp(`\\b${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text)
+  );
+
+  // Only languages written with a level, e.g. "English (C1)", are trustworthy.
+  const languageMatches =
+    text.match(
+      /\b(English|Russian|German|French|Spanish|Kazakh|Chinese|Arabic|Portuguese|Italian|Dutch|Polish|Swedish|Turkish|Norwegian|Finnish)\s*\(([^)]{1,30})\)/gi
+    ) || [];
+  const languages = Array.from(new Set(languageMatches.map((m) => m.trim()))).slice(0, 6);
 
   return {
-    fullName: fullName || "Candidate",
-    targetTitle:
-      lines[1] && lines[1].length < 60
-        ? lines[1].replace(/^[#*\s]+/, "")
-        : "Lead GIS & Remote Sensing Specialist",
-    summary:
-      "Профильный специалист с опытом анализа пространственных данных, спутникового мониторинга и разработки масштабируемых решений.",
+    fullName,
+    targetTitle,
+    summary: "",
     email,
     phone,
-    location: "Europe / Remote",
+    location: "",
     skills,
-    experience: [
-      {
-        role: "Senior Specialist / Researcher",
-        company: "Research & Tech Lab",
-        period: "2021 — По настоящее время",
-        highlights: [
-          "Разработка и автоматизация пайплайнов обработки данных и аналитики",
-          "Международное сотрудничество и публикация результатов",
-        ],
-      },
-    ],
-    education: [
-      {
-        degree: "MSc / Высшее профильное образование",
-        institution: "Национальный исследовательский университет",
-        year: "2020",
-      },
-    ],
-    languages: ["Русский (Родной)", "English (C1 - Fluent)"],
+    experience: [],
+    education: [],
+    languages,
   };
 }
-
 function generateTailorFallback(
   candidateProfile: any,
   jobTitle: string,
@@ -2581,16 +2841,18 @@ function generateTailorFallback(
   applicationMode: string = "industry"
 ) {
   const isRu = language === "ru";
+  const draftNote = isRu
+    ? "> **Черновик без AI.** Структура и факты взяты из профиля; формулировки шаблонные. Подключите AI-ключ для полноценной адаптации.\n\n"
+    : "> **Draft without AI.** Structure and facts come from your profile; wording is templated. Connect an AI key for full tailoring.\n\n";
   const isAcademic = applicationMode === "academic" || /phd|postdoc|doctoral|research|professor|fellow/i.test(jobTitle);
   const name = candidateProfile?.fullName || "Candidate";
   const skillsList =
-    candidateProfile?.skills?.join(", ") ||
-    "Python, GIS, Remote Sensing, TypeScript, React, PostgreSQL";
+    candidateProfile?.skills?.join(", ") || "Не указано";
 
   if (isAcademic) {
     const tailoredResumeMarkdown = isRu
-      ? `# ${name} — Academic Curriculum Vitae (CV)\n**Целевая позиция:** ${jobTitle} | ${company}\nEmail: ${candidateProfile?.email || "researcher@example.com"} | Локация: ${candidateProfile?.location || "Europe"}\n\n---\n\n## 🎓 Научный профиль (Research Summary)\n${candidateProfile?.summary || `Исследователь, специализирующийся на направлении **${jobTitle}** в **${company}**.`}\n\n## 🔬 Методы исследования и технический стек\n- **Ключевые компетенции:** ${skillsList}\n\n## 📚 Образование\n${(candidateProfile?.education || []).map((e: any) => `- **${e.degree}** — ${e.institution} (${e.year || ""})`).join("\n") || "- Профильная магистратура / аспирантура"}\n\n## 🧪 Исследовательский опыт и публикации\n${(candidateProfile?.experience || []).map((ex: any) => `### ${ex.role} | ${ex.company} (${ex.period})\n${(ex.highlights || []).map((h: string) => `- ${h}`).join("\n")}`).join("\n\n")}\n`
-      : `# ${name} — Academic Curriculum Vitae (CV)\n**Target Position:** ${jobTitle} | ${company}\nEmail: ${candidateProfile?.email || "researcher@example.com"} | Location: ${candidateProfile?.location || "Europe"}\n\n---\n\n## 🎓 Research Profile & Interests\n${candidateProfile?.summary || `Dedicated researcher applying for the **${jobTitle}** position at **${company}**.`}\n\n## 🔬 Research Methods & Technical Stack\n- **Core Methods & Tools:** ${skillsList}\n\n## 📚 Education\n${(candidateProfile?.education || []).map((e: any) => `- **${e.degree}** — ${e.institution} (${e.year || ""})`).join("\n") || "- M.Sc. / Ph.D. in relevant scientific discipline"}\n\n## 🧪 Research Experience & Selected Output\n${(candidateProfile?.experience || []).map((ex: any) => `### ${ex.role} | ${ex.company} (${ex.period})\n${(ex.highlights || []).map((h: string) => `- ${h}`).join("\n")}`).join("\n\n")}\n`;
+      ? `# ${name} — Academic Curriculum Vitae (CV)\n**Целевая позиция:** ${jobTitle} | ${company}\nEmail: ${candidateProfile?.email || ""} | Локация: ${candidateProfile?.location || ""}\n\n---\n\n## 🎓 Научный профиль (Research Summary)\n${candidateProfile?.summary || `Исследователь, специализирующийся на направлении **${jobTitle}** в **${company}**.`}\n\n## 🔬 Методы исследования и технический стек\n- **Ключевые компетенции:** ${skillsList}\n\n## 📚 Образование\n${(candidateProfile?.education || []).map((e: any) => `- **${e.degree}** — ${e.institution} (${e.year || ""})`).join("\n") || "- Не указано"}\n\n## 🧪 Исследовательский опыт и публикации\n${(candidateProfile?.experience || []).map((ex: any) => `### ${ex.role} | ${ex.company} (${ex.period})\n${(ex.highlights || []).map((h: string) => `- ${h}`).join("\n")}`).join("\n\n")}\n`
+      : `# ${name} — Academic Curriculum Vitae (CV)\n**Target Position:** ${jobTitle} | ${company}\nEmail: ${candidateProfile?.email || ""} | Location: ${candidateProfile?.location || ""}\n\n---\n\n## 🎓 Research Profile & Interests\n${candidateProfile?.summary || `Dedicated researcher applying for the **${jobTitle}** position at **${company}**.`}\n\n## 🔬 Research Methods & Technical Stack\n- **Core Methods & Tools:** ${skillsList}\n\n## 📚 Education\n${(candidateProfile?.education || []).map((e: any) => `- **${e.degree}** — ${e.institution} (${e.year || ""})`).join("\n") || "- Не указано"}\n\n## 🧪 Research Experience & Selected Output\n${(candidateProfile?.experience || []).map((ex: any) => `### ${ex.role} | ${ex.company} (${ex.period})\n${(ex.highlights || []).map((h: string) => `- ${h}`).join("\n")}`).join("\n\n")}\n`;
 
     const coverLetterMarkdown = isRu
       ? `Уважаемый научный руководитель (PI) и отборочная комиссия **${company}**,\n\nНаправляю свою заявку на академическую позицию **${jobTitle}**. Мои научные интересы и практический опыт в области ${skillsList.slice(0, 80)} напрямую пересекаются с исследовательской программой вашей лаборатории.\n\nВ рамках предыдущих исследований я занимался(ась) построением воспроизводимых пайплайнов анализа данных и подготовкой научных публикаций. Буду рад(а) обсудить концепцию исследования на собеседовании.\n\nС уважением,\n**${name}**`
@@ -2599,18 +2861,18 @@ function generateTailorFallback(
     const notesMarkdown = `# 🎓 Research Proposal Outline & Подготовка к академическому интервью (${company})\n**Позиция:** ${jobTitle}\n**Дата:** ${currentDate}\n\n## 1. Концепция исследования (Research Proposal Pitch)\n- **Научная проблема:** Высокоточный мониторинг и моделирование с использованием методов: ${skillsList.slice(0, 70)}.\n- **Методология:** Интеграция мультисенсорных/пространственных данных и алгоритмов машинного обучения.\n- **Ожидаемый вклад:** Публикации в журналах Q1 и открытый научный код.\n\n## 2. Вопросы научному руководителю (Questions for PI)\n1. Какие ключевые наборы данных и вычислительная инфраструктура уже доступны в проекте?\n2. Планируются ли совместные публикации с внешними консорциумами (Horizon Europe / ESA)?\n3. Каковы ожидания по преподавательской нагрузке и участию в конференциях в первый год?`;
 
     return {
-      tailoredResumeMarkdown,
+      tailoredResumeMarkdown: draftNote + tailoredResumeMarkdown,
       coverLetterMarkdown,
       notesMarkdown,
       atsKeywords: candidateProfile?.skills?.slice(0, 8) || ["Remote Sensing", "GIS", "Python", "Research"],
-      customizationSummary: `Сформирован академический пакет (Academic CV + Motivation Statement для PI + Research Proposal Outline) под позицию ${jobTitle} в ${company}.`,
+      customizationSummary: `Шаблонный черновик без AI: сформирован академический пакет (Academic CV + Motivation Statement для PI + Research Proposal Outline) под позицию ${jobTitle} в ${company}.`,
       suggestedDeadline: new Date(Date.now() + 21 * 86400000).toISOString().split("T")[0],
     };
   }
 
   const tailoredResumeMarkdown = isRu
-    ? `# ${name}\n**${jobTitle}**\nEmail: ${candidateProfile?.email || "candidate@example.com"} | Локация: ${candidateProfile?.location || "Remote"}\n\n---\n\n## 🎯 Профессиональное резюме\nКвалифицированный специалист, ориентированный на позицию **${jobTitle}** в **${company}**.\n\n## 🛠 Ключевые компетенции\n- **Стек:** ${skillsList}\n`
-    : `# ${name}\n**${jobTitle}**\nEmail: ${candidateProfile?.email || "candidate@example.com"} | Location: ${candidateProfile?.location || "Remote / Global"}\n\n---\n\n## 🎯 Professional Summary\nAccomplished specialist tailored for the **${jobTitle}** role at **${company}**.\n\n## 🛠 Core Competencies\n- **Primary Stack:** ${skillsList}\n`;
+    ? `# ${name}\n**${jobTitle}**\nEmail: ${candidateProfile?.email || ""} | Локация: ${candidateProfile?.location || ""}\n\n---\n\n## 🎯 Профессиональное резюме\nКвалифицированный специалист, ориентированный на позицию **${jobTitle}** в **${company}**.\n\n## 🛠 Ключевые компетенции\n- **Стек:** ${skillsList}\n`
+    : `# ${name}\n**${jobTitle}**\nEmail: ${candidateProfile?.email || ""} | Location: ${candidateProfile?.location || "Remote / Global"}\n\n---\n\n## 🎯 Professional Summary\nAccomplished specialist tailored for the **${jobTitle}** role at **${company}**.\n\n## 🛠 Core Competencies\n- **Primary Stack:** ${skillsList}\n`;
 
   const coverLetterMarkdown = isRu
     ? `Уважаемая команда найма **${company}**,\n\nЯ с большим интересом направляю свою кандидатуру на позицию **${jobTitle}**. Мой практический опыт в области ${skillsList.slice(0, 60)} напрямую соответствует задачам вашей команды.\n\nС уважением,\n**${name}**`
@@ -2619,11 +2881,11 @@ function generateTailorFallback(
   const notesMarkdown = `# Заметки и стратегия подачи: ${jobTitle} — ${company}\n**Дата генерации:** ${currentDate}\n\n- Подчеркнуть релевантный опыт: **${skillsList.slice(0, 60)}**`;
 
   return {
-    tailoredResumeMarkdown,
+    tailoredResumeMarkdown: draftNote + tailoredResumeMarkdown,
     coverLetterMarkdown,
     notesMarkdown,
     atsKeywords: candidateProfile?.skills?.slice(0, 8) || ["Python", "GIS", "Remote Sensing"],
-    customizationSummary: `Резюме и сопроводительное письмо адаптированы под позицию ${jobTitle} в ${company}.`,
+    customizationSummary: `Шаблонный черновик без AI: резюме и письмо собраны под позицию ${jobTitle} в ${company}.`,
     suggestedDeadline: new Date(Date.now() + 14 * 86400000).toISOString().split("T")[0],
   };
 }
@@ -2633,129 +2895,138 @@ function generateTailorFallback(
  */
 app.post("/api/resume/parse", async (req, res) => {
   try {
-    const { rawText, fileBase64, mimeType = "", fileName = "" } = req.body;
+    const { rawText, fileBase64, mimeType = "", fileName = "", aiOverride } = req.body;
+    const override = sanitizeAiOverride(aiOverride);
 
-    let contentParts: any[] = [];
     let extractedText = "";
 
-    const promptText = `Analyze this candidate's resume/CV document and extract structured profile data:
-
-Extract the following JSON structure:
-- fullName (string)
-- targetTitle (string e.g. "Lead GIS & Remote Sensing Scientist" or "Senior Full-Stack Developer")
-- summary (concise professional summary, 2-3 sentences)
-- email (string or placeholder)
-- phone (string or placeholder)
-- location (string)
-- skills (array of technical, domain, and academic skills)
-- experience (array of objects: { role: string, company: string, period: string, highlights: string[] })
-- education (array of objects: { degree: string, institution: string, year: string })
-- languages (array of strings e.g. ["English (C1/Fluent)", "Russian (Native)"])
-`;
-
     if (fileBase64) {
-      const cleanBase64 = fileBase64.includes("base64,")
-        ? fileBase64.split("base64,")[1]
-        : fileBase64;
-      const lowerName = fileName.toLowerCase();
+      const cleanBase64 = fileBase64.includes("base64,") ? fileBase64.split("base64,")[1] : fileBase64;
+      const lowerName = String(fileName).toLowerCase();
 
       if (mimeType.includes("pdf") || lowerName.endsWith(".pdf")) {
-        contentParts = [
-          promptText,
-          {
-            inlineData: {
-              mimeType: "application/pdf",
-              data: cleanBase64,
-            },
-          },
-        ];
+        // Extract text locally so PDF works with Gemini AND OpenAI-compatible keys.
+        try {
+          extractedText = await extractPdfText(Buffer.from(cleanBase64, "base64"));
+        } catch (pdfErr: any) {
+          console.warn("[resume] PDF extraction failed:", redactSecrets(pdfErr?.message || pdfErr).slice(0, 160));
+        }
+        if (!extractedText.trim()) {
+          return res.status(422).json({
+            success: false,
+            error: "Не удалось извлечь текст из PDF. Загрузите DOCX/TXT или PDF с текстовым слоем.",
+          });
+        }
       } else if (
         lowerName.endsWith(".docx") ||
         mimeType.includes("wordprocessingml") ||
         mimeType.includes("officedocument")
       ) {
-        const docBuffer = Buffer.from(cleanBase64, "base64");
-        const mammothResult = await mammoth.extractRawText({ buffer: docBuffer });
+        const mammothResult = await mammoth.extractRawText({ buffer: Buffer.from(cleanBase64, "base64") });
         extractedText = mammothResult.value;
-        contentParts = [`${promptText}\n\nResume Document Content:\n---\n${extractedText}\n---`];
       } else {
-        const textBuffer = Buffer.from(cleanBase64, "base64");
-        extractedText = textBuffer.toString("utf-8");
-        contentParts = [`${promptText}\n\nResume Document Content:\n---\n${extractedText}\n---`];
+        extractedText = Buffer.from(cleanBase64, "base64").toString("utf-8");
       }
-    } else if (rawText && rawText.trim().length > 0) {
-      extractedText = rawText;
-      contentParts = [`${promptText}\n\nResume Document Content:\n---\n${rawText}\n---`];
+    } else if (rawText && String(rawText).trim().length > 0) {
+      extractedText = String(rawText);
     } else {
-      return res
-        .status(400)
-        .json({ success: false, error: "Не передан текст резюме или файл документа" });
+      return res.status(400).json({ success: false, error: "Не передан текст резюме или файл документа" });
     }
 
-    try {
-      const response = await generateContentWithResilience({
-        primaryModel: "gemini-3.1-flash-lite",
-        fallbackModels: ["gemini-3.8-flash"],
-        contents: contentParts,
-        config: {
-          systemInstruction:
-            "You are an expert HR and academic CV parser. Output strictly valid JSON.",
-          responseMimeType: "application/json",
-          responseSchema: {
+    const prompt = `Analyze this candidate's resume/CV document and extract structured profile data.
+
+Extract the following JSON structure:
+- fullName (string)
+- targetTitle (string e.g. "Lead GIS & Remote Sensing Scientist" or "Senior Full-Stack Developer")
+- summary (concise professional summary, 2-3 sentences)
+- email (string, empty if not present)
+- phone (string, empty if not present)
+- location (string)
+- skills (array of technical, domain, and academic skills)
+- experience (array of objects: { role: string, company: string, period: string, highlights: string[] })
+- education (array of objects: { degree: string, institution: string, year: string })
+- languages (array of strings e.g. ["English (C1/Fluent)", "Russian (Native)"])
+
+Resume Document Content:
+---
+${extractedText}
+---`;
+
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        fullName: { type: Type.STRING },
+        targetTitle: { type: Type.STRING },
+        summary: { type: Type.STRING },
+        email: { type: Type.STRING },
+        phone: { type: Type.STRING },
+        location: { type: Type.STRING },
+        skills: { type: Type.ARRAY, items: { type: Type.STRING } },
+        experience: {
+          type: Type.ARRAY,
+          items: {
             type: Type.OBJECT,
             properties: {
-              fullName: { type: Type.STRING },
-              targetTitle: { type: Type.STRING },
-              summary: { type: Type.STRING },
-              email: { type: Type.STRING },
-              phone: { type: Type.STRING },
-              location: { type: Type.STRING },
-              skills: { type: Type.ARRAY, items: { type: Type.STRING } },
-              experience: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    role: { type: Type.STRING },
-                    company: { type: Type.STRING },
-                    period: { type: Type.STRING },
-                    highlights: { type: Type.ARRAY, items: { type: Type.STRING } },
-                  },
-                  required: ["role", "company", "period", "highlights"],
-                },
-              },
-              education: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    degree: { type: Type.STRING },
-                    institution: { type: Type.STRING },
-                    year: { type: Type.STRING },
-                  },
-                  required: ["degree", "institution"],
-                },
-              },
-              languages: { type: Type.ARRAY, items: { type: Type.STRING } },
+              role: { type: Type.STRING },
+              company: { type: Type.STRING },
+              period: { type: Type.STRING },
+              highlights: { type: Type.ARRAY, items: { type: Type.STRING } },
             },
-            required: ["fullName", "targetTitle", "summary", "skills", "experience"],
+            required: ["role", "company", "period", "highlights"],
           },
         },
-      });
+        education: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: {
+              degree: { type: Type.STRING },
+              institution: { type: Type.STRING },
+              year: { type: Type.STRING },
+            },
+            required: ["degree", "institution"],
+          },
+        },
+        languages: { type: Type.ARRAY, items: { type: Type.STRING } },
+      },
+      required: ["fullName", "targetTitle", "summary", "skills", "experience"],
+    };
 
-      const parsed = JSON.parse(response.text || "{}");
-      return res.json({ success: true, profile: parsed });
+    try {
+      const parsed = await callAIJSON(
+        {
+          system: "You are an expert HR and academic CV parser. Output strictly valid JSON.",
+          prompt,
+          schema,
+          primaryModel: GEMINI_FALLBACK_MODEL,
+          fallbackModels: [GEMINI_PRIMARY_MODEL],
+        },
+        override
+      );
+      return res.json({
+        success: true,
+        profile: parsed,
+        aiUsed: true,
+        provider: resolveAiProvider(override),
+      });
     } catch (aiErr: any) {
-      console.warn("AI resume parse fallback triggered:", aiErr.message);
-      const fallbackProfile = parseResumeFallback(extractedText || rawText, fileName);
-      return res.json({ success: true, profile: fallbackProfile, isFallback: true });
+      const fallbackReason = aiErr instanceof AiNotConfiguredError ? "ai_key_required" : "provider_error";
+      if (fallbackReason === "provider_error") {
+        console.warn("[resume] AI parse fallback:", redactSecrets(aiErr?.message || aiErr).slice(0, 160));
+      }
+      return res.json({
+        success: true,
+        profile: parseResumeFallback(extractedText, fileName),
+        isFallback: true,
+        aiUsed: false,
+        fallbackReason,
+      });
     }
   } catch (error: any) {
-    console.error("Error parsing resume:", error);
-    res.status(500).json({ success: false, error: error.message || "Failed to parse resume" });
+    console.error("Error parsing resume:", redactSecrets(error?.message || error));
+    res.status(500).json({ success: false, error: "Не удалось обработать резюме" });
   }
 });
-
 /**
  * 3. Adapt Resume and Generate Cover Letter + Notes for specific Vacancy
  */
@@ -2771,8 +3042,10 @@ app.post("/api/tailor", async (req, res) => {
       language = "en",
       tone = "confident-professional",
       applicationMode = "industry",
+      aiOverride,
     } = req.body;
 
+    const override = sanitizeAiOverride(aiOverride);
     const currentDate = new Date().toISOString().split("T")[0];
     const isAcademic =
       applicationMode === "academic" ||
@@ -2808,47 +3081,49 @@ ${
 
 Return JSON adhering to schema.`;
 
-    try {
-      const response = await generateContentWithResilience({
-        primaryModel: "gemini-3.1-flash-lite",
-        fallbackModels: ["gemini-3.8-flash"],
-        contents: prompt,
-        config: {
-          systemInstruction:
-            "You craft authentic, high-impact resumes and academic/industry cover letters. Return strictly valid JSON.",
-          responseMimeType: "application/json",
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              tailoredResumeMarkdown: { type: Type.STRING },
-              coverLetterMarkdown: { type: Type.STRING },
-              notesMarkdown: { type: Type.STRING },
-              atsKeywords: {
-                type: Type.ARRAY,
-                items: { type: Type.STRING },
-              },
-              customizationSummary: { type: Type.STRING },
-              suggestedDeadline: { type: Type.STRING },
-            },
-            required: [
-              "tailoredResumeMarkdown",
-              "coverLetterMarkdown",
-              "notesMarkdown",
-              "atsKeywords",
-              "customizationSummary",
-            ],
-          },
-        },
-      });
+    const schema = {
+      type: Type.OBJECT,
+      properties: {
+        tailoredResumeMarkdown: { type: Type.STRING },
+        coverLetterMarkdown: { type: Type.STRING },
+        notesMarkdown: { type: Type.STRING },
+        atsKeywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+        customizationSummary: { type: Type.STRING },
+        suggestedDeadline: { type: Type.STRING },
+      },
+      required: [
+        "tailoredResumeMarkdown",
+        "coverLetterMarkdown",
+        "notesMarkdown",
+        "atsKeywords",
+        "customizationSummary",
+      ],
+    };
 
-      const result = JSON.parse(response.text || "{}");
+    try {
+      const result = await callAIJSON(
+        {
+          system:
+            "You craft authentic, high-impact resumes and academic/industry cover letters. Return strictly valid JSON.",
+          prompt,
+          schema,
+          primaryModel: GEMINI_FALLBACK_MODEL,
+          fallbackModels: [GEMINI_PRIMARY_MODEL],
+        },
+        override
+      );
       return res.json({
         success: true,
         data: result,
         date: currentDate,
+        aiUsed: true,
+        provider: resolveAiProvider(override),
       });
     } catch (aiErr: any) {
-      console.warn("AI tailor fallback triggered:", aiErr.message);
+      const fallbackReason = aiErr instanceof AiNotConfiguredError ? "ai_key_required" : "provider_error";
+      if (fallbackReason === "provider_error") {
+        console.warn("[tailor] AI fallback:", redactSecrets(aiErr?.message || aiErr).slice(0, 160));
+      }
       const fallbackData = generateTailorFallback(
         candidateProfile,
         jobTitle,
@@ -2864,13 +3139,13 @@ Return JSON adhering to schema.`;
         data: fallbackData,
         date: currentDate,
         isFallback: true,
+        aiUsed: false,
+        fallbackReason,
       });
     }
   } catch (error: any) {
-    console.error("Error tailoring application:", error);
-    res
-      .status(500)
-      .json({ success: false, error: error.message || "Failed to tailor application" });
+    console.error("Error tailoring application:", redactSecrets(error?.message || error));
+    res.status(500).json({ success: false, error: "Не удалось адаптировать документы" });
   }
 });
 

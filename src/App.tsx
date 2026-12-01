@@ -7,6 +7,8 @@ import { DocumentArchiveTab } from "./components/DocumentArchiveTab";
 import { FiltersTab } from "./components/FiltersTab";
 import { Vacancy, CandidateProfile, TailoredPackage, JobTrackerItem } from "./types";
 import { EMPTY_PROFILE } from "./data/defaultTemplates";
+import { AiKeyModal } from "./components/AiKeyModal";
+import { AI_KEY_EVENT, hasUserApiKey } from "./utils/aiKeyStore";
 import { getFormattedDate, getJobFolderSlug, getResumeFileName, getCoverLetterFileName, getNotesFileName } from "./utils/fileNaming";
 
 export default function App() {
@@ -15,6 +17,9 @@ export default function App() {
   // Google Drive / Firebase auth temporarily disabled
   const user: { email?: string } | null = null;
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [aiModalOpen, setAiModalOpen] = useState(false);
+  const [userKeyPresent, setUserKeyPresent] = useState(() => hasUserApiKey());
+  const [serverAiEnabled, setServerAiEnabled] = useState<boolean | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -86,6 +91,17 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem("gjob_tracker", JSON.stringify(trackerItems));
   }, [trackerItems]);
+
+  useEffect(() => {
+    const sync = () => setUserKeyPresent(hasUserApiKey());
+    sync();
+    window.addEventListener(AI_KEY_EVENT, sync);
+    fetch("/api/ai-status")
+      .then((r) => r.json())
+      .then((d) => setServerAiEnabled(Boolean(d?.aiEnabled)))
+      .catch(() => setServerAiEnabled(false));
+    return () => window.removeEventListener(AI_KEY_EVENT, sync);
+  }, []);
 
   const handleSelectForTailoring = (vacancy: Vacancy) => {
     setSelectedVacancyForTailoring(vacancy);
@@ -168,7 +184,27 @@ export default function App() {
         savedPackagesCount={savedPackages.length}
         deadlinesCount={trackerItems.filter((i) => i.status === "to_apply").length}
         candidateName={candidateProfile.fullName}
+        onOpenAiKey={() => setAiModalOpen(true)}
+        userKeyPresent={userKeyPresent}
+        serverAiEnabled={Boolean(serverAiEnabled)}
       />
+
+      {!userKeyPresent && serverAiEnabled === false && (
+        <div className="bg-amber-50 border-b border-amber-200">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-amber-900">
+            <span>
+              AI не подключён: перевод карточек, разбор PDF и адаптация работают в режиме черновика.
+            </span>
+            <button
+              type="button"
+              onClick={() => setAiModalOpen(true)}
+              className="shrink-0 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold transition-colors"
+            >
+              Подключить свой ключ
+            </button>
+          </div>
+        </div>
+      )}
 
       {toastMessage && (
         <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-xl shadow-lg border border-slate-700">
@@ -218,6 +254,8 @@ export default function App() {
 
         {activeTab === "rules" && <FiltersTab />}
       </main>
+
+      <AiKeyModal isOpen={aiModalOpen} onClose={() => setAiModalOpen(false)} />
 
       {/* Footer */}
       <footer className="border-t border-slate-200 bg-white py-6 text-xs text-slate-500">

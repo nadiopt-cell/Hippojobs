@@ -44,6 +44,7 @@ import {
   AlertNotificationItem,
 } from "../types";
 import { DEMO_PROFILES, DEFAULT_SAVED_SEARCHES } from "../data/defaultTemplates";
+import { getAiOverrideBody } from "../utils/aiKeyStore";
 import { exportVacanciesCsv } from "../utils/exportUtils";
 import { getFormattedDate } from "../utils/fileNaming";
 import {
@@ -303,9 +304,18 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
             location: vacancy.location,
             visaSponsorship: vacancy.visaSponsorship,
             languageRequirements: vacancy.languageRequirements,
+            ...getAiOverrideBody(),
           }),
         });
         const data = await res.json();
+        if (data.success && data.aiUsed === false) {
+          setBatchActionMsg(
+            data.fallbackReason === "ai_key_required"
+              ? "AI-ключ не подключён: перевод недоступен. Подключите ключ в шапке."
+              : "AI-провайдер недоступен (ключ или регион): перевод недоступен. Проверьте ключ или выберите OpenAI-совместимый провайдер."
+          );
+          setTimeout(() => setBatchActionMsg(null), 4000);
+        }
         if (data.success && data.translation) {
           setVacancies((prev) =>
             prev.map((v) =>
@@ -714,7 +724,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
       const response = await fetch("/api/resume/parse", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(bodyData),
+        body: JSON.stringify({ ...bodyData, ...getAiOverrideBody() }),
       });
 
       const data = await response.json();
@@ -722,14 +732,20 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
         setCandidateProfile(data.profile);
         setRole(data.profile.targetTitle || role);
         setKeywords(data.profile.skills?.slice(0, 6).join(", ") || keywords);
-        setParseSuccessMsg(`Резюме ${data.profile.fullName || ""} успешно проанализировано и загружено!`);
+        setParseSuccessMsg(
+          data.isFallback
+            ? data.fallbackReason === "ai_key_required"
+              ? "Резюме разобрано без AI (эвристика). Проверьте контакты и навыки; подключите ключ для точного разбора."
+              : "AI-провайдер недоступен (ключ или регион). Резюме разобрано эвристикой; проверьте данные."
+            : `Резюме ${data.profile.fullName || ""} успешно проанализировано и загружено!`
+        );
 
         setTimeout(() => {
           setResumeModalOpen(false);
           setParseSuccessMsg(null);
           setSelectedFile(null);
           setRawResumeInput("");
-        }, 1200);
+        }, data.isFallback ? 3500 : 1200);
       } else {
         setParseErrorMsg("Не удалось распарсить резюме: " + (data.error || "Неизвестная ошибка"));
       }

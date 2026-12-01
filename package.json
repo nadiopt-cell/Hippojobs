@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "clean": "node -e \"const fs=require('fs');for(const p of ['dist','server.cjs','server.js'])fs.rmSync(p,{recursive:true,force:true})\"",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/utils/relevanceEngine.test.ts"
+    "test": "tsx --test src/utils/relevanceEngine.test.ts src/utils/aiSecurity.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
@@ -26,20 +26,21 @@
     "lucide-react": "^0.546.0",
     "mammoth": "^1.13.0",
     "motion": "^12.23.24",
+    "pdfjs-dist": "^3.11.174",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "vite": "^8.3.0"
   },
   "devDependencies": {
-    "cross-env": "^7.0.3",
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
+    "cross-env": "^7.0.3",
     "esbuild": "^0.28.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

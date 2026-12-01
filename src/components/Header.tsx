@@ -7,6 +7,7 @@ import {
   ShieldCheck,
   Globe2,
   Sparkles,
+  KeyRound,
 } from "lucide-react";
 import { getFormattedDate } from "../utils/fileNaming";
 
@@ -18,6 +19,9 @@ interface HeaderProps {
   savedPackagesCount: number;
   deadlinesCount: number;
   candidateName: string;
+  onOpenAiKey: () => void;
+  userKeyPresent: boolean;
+  serverAiEnabled: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -26,6 +30,9 @@ export const Header: React.FC<HeaderProps> = ({
   savedPackagesCount,
   deadlinesCount,
   candidateName,
+  onOpenAiKey,
+  userKeyPresent,
+  serverAiEnabled,
 }) => {
   const currentDate = getFormattedDate();
 
@@ -56,6 +63,22 @@ export const Header: React.FC<HeaderProps> = ({
 
           {/* Right badges: Date */}
           <div className="flex items-center gap-2.5 text-xs">
+            <button
+              type="button"
+              onClick={onOpenAiKey}
+              title="Подключить свой ключ Google AI или OpenAI-совместимого провайдера"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-semibold transition-colors ${
+                userKeyPresent
+                  ? "bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100"
+                  : serverAiEnabled
+                  ? "bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100"
+                  : "bg-amber-50 text-amber-800 border-amber-200 hover:bg-amber-100"
+              }`}
+            >
+              <KeyRound className="w-3.5 h-3.5" />
+              <span>{userKeyPresent ? "AI: свой ключ" : serverAiEnabled ? "AI: серверный" : "AI: не подключён"}</span>
+            </button>
+
             <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
               <span>Активен:<strong className="ml-1">{candidateName}</strong></span>

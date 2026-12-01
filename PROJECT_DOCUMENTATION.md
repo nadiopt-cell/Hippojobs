@@ -110,6 +110,16 @@ HippoJobs/
 { "status": "ok", "time": "2026-10-30T12:00:00.000Z" }
 ```
 
+### `GET /api/ai-status`
+Сообщает, есть ли серверный fallback-ключ и требуется ли ключ пользователя.
+
+```json
+{ "aiEnabled": false, "serverKey": false, "provider": null, "model": null, "requireUserKey": false }
+```
+
+### `POST /api/ai-test`
+Проверяет пользовательский ключ (BYOK) одним коротким запросом. Ключ не сохраняется.
+
 ### `POST /api/vacancies/search`
 Основной поиск. Параллельно опрашивает живые источники и Gemini-агрегатор.
 
@@ -272,7 +282,13 @@ HippoJobs/
 
 | Переменная | Обязательна | Описание |
 |---|---|---|
-| `GEMINI_API_KEY` | Да | Ключ Google Gemini API (только сервер) |
+| `GEMINI_API_KEY` | Нет | Серверный fallback-ключ Google Gemini |
+| `GEMINI_MODEL` | Нет | Основная Gemini-модель (по умолчанию `gemini-3.8-flash`) |
+| `GEMINI_FALLBACK_MODEL` | Нет | Резервная Gemini-модель |
+| `OPENAI_API_KEY` | Нет | Серверный fallback для OpenAI-совместимого провайдера |
+| `OPENAI_BASE_URL` | Нет | Base URL провайдера (по умолчанию `https://api.openai.com/v1`) |
+| `OPENAI_MODEL` | Нет | Модель OpenAI-совместимого провайдера |
+| `REQUIRE_USER_AI_KEY` | Нет | `true` — использовать только ключ пользователя (BYOK), без серверного fallback |
 | `PORT` | Нет | Порт сервера (по умолчанию 3000) |
 | `NODE_ENV` | Нет | `development` / `production` |
 
@@ -286,6 +302,13 @@ HippoJobs/
 - Парсинг резюме PDF/DOCX/TXT/MD.
 - Трекер откликов, архив, экспорт PDF/CSV/ICS.
 - Проверка URL и фильтрация нерелевантных вакансий.
+
+### AI-ключи (BYOK)
+- Ключ пользователя приходит в поле `aiOverride` каждого AI-запроса, используется на один
+  вызов и не сохраняется на сервере; ошибки проходят через `redactSecrets`.
+- Поддерживаются Google AI и любые OpenAI-совместимые API (`/chat/completions`, JSON mode).
+- `/api/ai-test` проверяет ключ, `/api/ai-status` сообщает о серверном fallback.
+- AI-эндпоинты ограничены rate limit и отдают `Cache-Control: no-store`.
 
 ### Временно отключено
 - **Google Drive и Firebase Auth** — интеграция удалена, будет настроена позже.

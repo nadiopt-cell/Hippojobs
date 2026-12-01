@@ -24,6 +24,7 @@ import {
   getNotesFileName,
   getFormattedDate,
 } from "../utils/fileNaming";
+import { getAiOverrideBody } from "../utils/aiKeyStore";
 import {
   downloadTextFile,
   generateAndDownloadPdf,
@@ -80,6 +81,7 @@ export const TailorTab: React.FC<TailorTabProps> = ({
   // Output states
   const [isGenerating, setIsGenerating] = useState(false);
   const [tailorError, setTailorError] = useState<string | null>(null);
+  const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [tailoredData, setTailoredData] = useState<TailoredPackage | null>(null);
   const [activeSubTab, setActiveSubTab] = useState<"resume" | "cover_letter" | "notes" | "ats">("resume");
   const [savedSuccess, setSavedSuccess] = useState(false);
@@ -118,6 +120,7 @@ export const TailorTab: React.FC<TailorTabProps> = ({
     setIsGenerating(true);
     setSavedSuccess(false);
     setTailorError(null);
+    setDraftNotice(null);
 
     try {
       const response = await fetch("/api/tailor", {
@@ -132,11 +135,19 @@ export const TailorTab: React.FC<TailorTabProps> = ({
           language,
           tone,
           applicationMode,
+          ...getAiOverrideBody(),
         }),
       });
 
       const res = await response.json();
       if (res.success && res.data) {
+        setDraftNotice(
+          res.isFallback
+            ? res.fallbackReason === "ai_key_required"
+              ? "AI-ключ не подключён: сгенерирован шаблонный черновик. Подключите ключ в шапке, чтобы получить адаптацию под вакансию."
+              : "AI-провайдер недоступен (ключ или регион). Сгенерирован шаблонный черновик; проверьте ключ или выберите OpenAI-совместимый провайдер."
+            : null
+        );
         const date = res.date || currentDate;
         const folderSlug = getJobFolderSlug(targetJobTitle, targetCompany, date);
 
@@ -223,6 +234,12 @@ export const TailorTab: React.FC<TailorTabProps> = ({
           </p>
         </div>
       </div>
+
+      {draftNotice && (
+        <div className="bg-amber-50 border border-amber-200 text-amber-900 text-xs rounded-xl px-4 py-3">
+          {draftNotice}
+        </div>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left Column: Job Input & Settings */}
