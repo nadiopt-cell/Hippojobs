@@ -11,7 +11,7 @@ import {
   isUniversallyRelevantJob,
 } from "./src/utils/relevanceEngine";
 import { SearchMode } from "./src/types";
-import { normalizeSearchRole } from "./src/utils/termNormalization";
+import { getSearchDomainKeywords, normalizeSearchRole } from "./src/utils/termNormalization";
 import { AiOverride, AiProvider, assertSafeAiBaseUrl, redactSecrets, sanitizeAiOverride } from "./src/utils/aiSecurity";
 
 function stripHtml(input: string = ""): string {
@@ -2583,10 +2583,14 @@ app.post("/api/vacancies/search", async (req, res) => {
       ? searchMode
       : "jobs";
     const searchRole = normalizeSearchRole(role);
+    const domainKeywords = getSearchDomainKeywords(role);
+    const searchKeywords = [additionalKeywords, domainKeywords.join(", ")]
+      .filter(Boolean)
+      .join(", ");
 
     const searchContext: SearchQueryContext = {
       role: searchRole,
-      keywords: additionalKeywords,
+      keywords: searchKeywords,
       candidateSkills,
       locations,
       workFormat,
@@ -2732,7 +2736,7 @@ app.post("/api/vacancies/search", async (req, res) => {
 
       normalizedVacancy.matchAnalysis = computeExplainableMatch(normalizedVacancy, activeProfile, {
         role: searchRole,
-        keywords: additionalKeywords,
+        keywords: searchKeywords,
         searchMode: mode,
         workFormat,
       });
@@ -2755,7 +2759,7 @@ app.post("/api/vacancies/search", async (req, res) => {
           [...(v.keyRequirements || []), ...(v.tags || [])],
           v.company,
           searchRole,
-          additionalKeywords,
+          searchKeywords,
           candidateSkills,
           mode
         )

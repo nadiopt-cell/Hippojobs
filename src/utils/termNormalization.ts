@@ -31,15 +31,56 @@ export function normalizeSearchRole(role: string): string {
   if (domains.has("forestry")) domains.delete("remote");
 
   const labels: Record<string, string> = {
-    cartography: "Cartography / GIS Specialist",
+    cartography: "GIS Analyst",
     gis: "GIS Specialist",
     remote: "Remote Sensing Specialist",
     forestry: "Forestry / Remote Sensing Specialist",
-    ecology: "Ecologist / GIS Specialist",
+    ecology: "Ecologist / GIS Analyst",
     geoscience: "Geoscientist / GIS Specialist",
     academic: "Researcher / Academic",
   };
 
   const roles = [...domains].map((d) => labels[d]).filter(Boolean);
   return roles.length > 0 ? roles.slice(0, 2).join(" / ") : text;
+}
+
+/**
+ * Domain keywords to add to the search query. A Russian title like
+ * "картографирование" is a skill, not a marketable English job title, so we
+ * search for a broad role (GIS Analyst) plus these keywords.
+ */
+export function getSearchDomainKeywords(role: string): string[] {
+  const text = String(role || "").toLowerCase();
+  const keywords = new Set<string>();
+
+  if (/картограф|картографирован|топограф|cartograph/i.test(text)) {
+    keywords.add("GIS");
+    keywords.add("cartography");
+    keywords.add("mapping");
+    keywords.add("geospatial");
+  }
+  if (/геоинформатик|геоинформационн/i.test(text) || hasWord(text, "гис") || /(^|[^a-z])gis([^a-z]|$)/i.test(text)) {
+    keywords.add("GIS");
+    keywords.add("geospatial");
+    keywords.add("spatial analysis");
+  }
+  if (/дистанционн[а-яё]*\s+зондирован/i.test(text) || hasWord(text, "дзз") || /remote\s*sensing/i.test(text)) {
+    keywords.add("remote sensing");
+    keywords.add("satellite");
+    keywords.add("earth observation");
+  }
+  if (/лесн|лесоводств|forest/i.test(text)) {
+    keywords.add("forestry");
+    keywords.add("forest monitoring");
+  }
+  if (/эколог|ecolog/i.test(text)) {
+    keywords.add("ecology");
+    keywords.add("environmental");
+  }
+  if (/геодез|geodes/i.test(text)) {
+    keywords.add("geodesy");
+    keywords.add("surveying");
+  }
+
+  return Array.from(keywords).slice(0, 10);
 }
