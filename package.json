@@ -14,7 +14,7 @@
     "preview": "vite preview",
     "clean": "node -e \"const fs=require('fs');for(const p of ['dist','server.cjs','server.js'])fs.rmSync(p,{recursive:true,force:true})\"",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/utils/relevanceEngine.test.ts src/utils/aiSecurity.test.ts"
+    "test": "tsx --test src/utils/relevanceEngine.test.ts src/utils/aiSecurity.test.ts src/utils/termNormalization.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

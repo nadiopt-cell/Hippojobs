@@ -11,6 +11,7 @@ import {
   isUniversallyRelevantJob,
 } from "./src/utils/relevanceEngine";
 import { SearchMode } from "./src/types";
+import { normalizeSearchRole } from "./src/utils/termNormalization";
 import { AiOverride, AiProvider, assertSafeAiBaseUrl, redactSecrets, sanitizeAiOverride } from "./src/utils/aiSecurity";
 
 function stripHtml(input: string = ""): string {
@@ -2581,9 +2582,10 @@ app.post("/api/vacancies/search", async (req, res) => {
     const mode: SearchMode = ["jobs", "phd", "postdoc", "academic_all"].includes(searchMode)
       ? searchMode
       : "jobs";
+    const searchRole = normalizeSearchRole(role);
 
     const searchContext: SearchQueryContext = {
-      role,
+      role: searchRole,
       keywords: additionalKeywords,
       candidateSkills,
       locations,
@@ -2619,7 +2621,7 @@ app.post("/api/vacancies/search", async (req, res) => {
 
     const activeProfile = candidateProfile || {
       fullName: "Candidate",
-      targetTitle: role,
+      targetTitle: searchRole,
       summary: "",
       email: "",
       phone: "",
@@ -2637,7 +2639,7 @@ app.post("/api/vacancies/search", async (req, res) => {
     let finalVacancies = aggregatedVacancies.map((v, idx) => {
       const isRem = typeof v.isRemote === "boolean" ? v.isRemote : v.workFormat === "remote";
       const format = v.workFormat || (isRem ? "remote" : "onsite");
-      const cleanTitle = decodeHtmlEntities(v.title || role);
+      const cleanTitle = decodeHtmlEntities(v.title || searchRole);
       const cleanDesc = decodeHtmlEntities(v.description || "Подробное описание на странице вакансии.");
       const cleanReqs = (Array.isArray(v.keyRequirements) ? v.keyRequirements : []).map((r: string) =>
         decodeHtmlEntities(String(r))
@@ -2729,7 +2731,7 @@ app.post("/api/vacancies/search", async (req, res) => {
       };
 
       normalizedVacancy.matchAnalysis = computeExplainableMatch(normalizedVacancy, activeProfile, {
-        role,
+        role: searchRole,
         keywords: additionalKeywords,
         searchMode: mode,
         workFormat,
@@ -2752,7 +2754,7 @@ app.post("/api/vacancies/search", async (req, res) => {
           v.title,
           [...(v.keyRequirements || []), ...(v.tags || [])],
           v.company,
-          role,
+          searchRole,
           additionalKeywords,
           candidateSkills,
           mode
@@ -2903,9 +2905,9 @@ Return a JSON object with:
 // It must never invent experience, education, languages or contact details:
 // only values that can be read from the text are returned.
 const TITLE_HINTS =
-  /\b(engineer|developer|programmer|analyst|scientist|manager|researcher|specialist|consultant|architect|lead|head|director|officer|designer|administrator|professor|lecturer|phd|postdoc|intern|geospatial|gis|remote\s*sensing|data|devops|qa|product|project|finance|accountant|marketer|sales|инженер|разработчик|аналитик|уч[её]ный|исследователь|менеджер|специалист|консультант|архитектор|руководитель|директор|дизайнер|преподаватель|аспирант|стаж[её]р)\b/i;
+  /(engineer|developer|programmer|analyst|scientist|manager|researcher|specialist|consultant|architect|lead|head|director|officer|designer|administrator|professor|lecturer|phd|postdoc|intern|geospatial|gis|remote\s*sensing|data|devops|qa|product|project|finance|accountant|marketer|sales|инженер|разработчик|аналитик|уч[её]ный|исследователь|менеджер|специалист|консультант|архитектор|руководитель|директор|дизайнер|преподаватель|аспирант|стаж[её]р|картограф|геодезист|топограф|геоинформатик|лесовод|биолог|эколог|геолог)/i;
 const SECTION_HEADERS =
-  /^(о\s*себе|обо\s*мне|навыки|skills|experience|опыт|образование|education|проекты|projects|контакты|contacts|summary|profile|about)\b/i;
+  /^(о\s*себе|обо\s*мне|навыки|skills|experience|опыт|образование|education|проекты|projects|контакты|contacts|summary|profile|about)(\s|:|$)/i;
 
 function looksLikeJobTitle(line: string): boolean {
   const l = line.trim();
@@ -2950,14 +2952,41 @@ function parseResumeFallback(rawText: string = "", _fileName: string = "") {
   const titleLine = lines.slice(titleStart, titleStart + 6).find(looksLikeJobTitle);
   const targetTitle = titleLine ? titleLine.replace(/^#+\s*/, "").trim() : "";
 
-  const KNOWN_SKILLS = [
-    "Python", "GIS", "Remote Sensing", "Forestry", "Sentinel-2", "Sentinel-1", "SAR", "GDAL", "QGIS", "ArcGIS",
-    "Google Earth Engine", "PyTorch", "TensorFlow", "LiDAR", "R", "TypeScript", "JavaScript", "React", "Next.js",
-    "Node.js", "PostgreSQL", "PostGIS", "Docker", "Kubernetes", "AWS", "GCP", "Azure", "CI/CD", "Git", "SQL",
-    "JavaScript", "Vue", "Angular", "Java", "Go", "C++", "Rust", "Kotlin", "Swift",
+  const SKILL_RULES: Array<{ name: string; re: RegExp }> = [
+    // Domain-first order: the UI takes the first 6 skills as search keywords.
+    { name: "GIS", re: /(^|[^a-zа-яё0-9])(gis|гис)([^a-zа-яё0-9]|$)|геоинформатик|геоинформационн/i },
+    { name: "Cartography", re: /картограф|cartograph/i },
+    { name: "Remote Sensing", re: /remote\s*sensing|дистанционн[а-яё]*\s+зондирован|(^|[^a-zа-яё0-9])дзз([^a-zа-яё0-9]|$)/i },
+    { name: "Forestry", re: /forest|forestry|лесн|лесоводств/i },
+    { name: "Ecology", re: /ecolog|эколог/i },
+    { name: "Spatial Analysis", re: /spatial\s*analysis|пространственн[а-яё]*\s+анализ/i },
+    { name: "Satellite Data", re: /satellite\s*data|спутников[а-яё]*\s+данн/i },
+    { name: "LiDAR", re: /lidar|лидар/i },
+    { name: "QGIS", re: /(^|[^a-zа-яё0-9])qgis([^a-zа-яё0-9]|$)/i },
+    { name: "ArcGIS", re: /arcgis/i },
+    { name: "PostGIS", re: /postgis/i },
+    { name: "GDAL", re: /(^|[^a-zа-яё0-9])gdal([^a-zа-яё0-9]|$)/i },
+    { name: "Google Earth Engine", re: /google\s*earth\s*engine|(^|[^a-zа-яё0-9])gee([^a-zа-яё0-9]|$)/i },
+    { name: "Sentinel-2", re: /sentinel[-\s]?2/i },
+    { name: "Sentinel-1", re: /sentinel[-\s]?1/i },
+    { name: "SAR", re: /(^|[^a-zа-яё0-9])sar([^a-zа-яё0-9]|$)/i },
+    { name: "Python", re: /(^|[^a-zа-яё0-9])python([^a-zа-яё0-9]|$)/i },
+    { name: "SQL", re: /(^|[^a-zа-яё0-9])sql([^a-zа-яё0-9]|$)/i },
+    { name: "R", re: /(^|[^A-Za-z0-9])R([^A-Za-z0-9]|$)/ },
+    { name: "TypeScript", re: /typescript/i },
+    { name: "JavaScript", re: /javascript/i },
+    { name: "React", re: /(^|[^a-zа-яё0-9])react([^a-zа-яё0-9]|$)/i },
+    { name: "Node.js", re: /node\.?js/i },
+    { name: "PostgreSQL", re: /postgres(ql)?/i },
+    { name: "Docker", re: /docker/i },
+    { name: "Kubernetes", re: /kubernetes/i },
+    { name: "AWS", re: /(^|[^a-zа-яё0-9])aws([^a-zа-яё0-9]|$)/i },
+    { name: "Machine Learning", re: /machine\s*learning|машинн[а-яё]*\s+обучен/i },
+    { name: "PyTorch", re: /pytorch/i },
+    { name: "TensorFlow", re: /tensorflow/i },
   ];
-  const skills = KNOWN_SKILLS.filter((s) =>
-    new RegExp(`\\b${s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i").test(text)
+  const skills = Array.from(
+    new Set(SKILL_RULES.filter((rule) => rule.re.test(text)).map((rule) => rule.name))
   );
 
   // Only languages written with a level, e.g. "English (C1)", are trustworthy.

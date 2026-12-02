@@ -277,6 +277,10 @@ export function extractDomainTokens(ctx: CandidateQueryContext): string[] {
   if (/deep\s*learning/i.test(combined)) compounds.push("deep learning");
   if (/data\s*science|data\s*scientist/i.test(combined)) compounds.push("data science", "data scientist");
   if (/full\s*stack/i.test(combined)) compounds.push("full stack");
+  if (/картограф|cartograph/i.test(combined)) compounds.push("cartography");
+  if (/геоинформатик|геоинформационн/i.test(combined) || termMatches(combined, "гис")) compounds.push("gis");
+  if (/дистанционн[а-яё]*\s+зондирован/i.test(combined) || termMatches(combined, "дзз")) compounds.push("remote sensing");
+  if (/лесн|лесоводств|forest/i.test(combined)) compounds.push("forestry");
   if (/cloud\s*infrastructure/i.test(combined)) compounds.push("cloud infrastructure");
   if (/product\s*design/i.test(combined)) compounds.push("product design");
 
@@ -427,6 +431,11 @@ const DOMAIN_PATTERNS: Record<string, RegExp> = {
   academic: /\b(phd|postdoc|doctoral|research\s*fellow|university|institute|fellowship|professor)\b/i,
 };
 
+const RUSSIAN_DOMAIN_TERMS: Record<string, string[]> = {
+  eo: ["гис", "картограф", "картография", "геоинформатика", "дзз", "дистанционное зондирование", "спутниковые данные", "лесное хозяйство", "лесоводство", "лидар"],
+  academic: ["аспирант", "докторант", "постдок", "исследователь", "университет"],
+};
+
 const DOMAIN_LABELS: Record<string, string> = {
   eo: "Earth Observation / GIS",
   backend: "Backend / Cloud",
@@ -462,7 +471,7 @@ function termMatches(text: string, term: string): boolean {
   const clean = term.toLowerCase().trim();
   if (clean.length < 2 || SKILL_STOPWORDS.has(clean)) return false;
   if (clean.length <= 3) {
-    return new RegExp(`(^|[^a-zа-я0-9])${escapeRegex(clean)}([^a-zа-я0-9]|$)`, "i").test(text);
+    return new RegExp(`(^|[^a-zа-яё0-9])${escapeRegex(clean)}([^a-zа-яё0-9]|$)`, "i").test(text);
   }
   return text.includes(clean);
 }
@@ -471,6 +480,9 @@ function detectDomainGroups(text: string): Set<string> {
   const groups = new Set<string>();
   for (const [group, pattern] of Object.entries(DOMAIN_PATTERNS)) {
     if (pattern.test(text)) groups.add(group);
+  }
+  for (const [group, terms] of Object.entries(RUSSIAN_DOMAIN_TERMS)) {
+    if (terms.some((term) => termMatches(text, term))) groups.add(group);
   }
   return groups;
 }
