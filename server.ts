@@ -74,10 +74,19 @@ app.use((_req, res, next) => {
 // Disabled when APP_PASSWORD is empty (local development). /api/health stays
 // open so the hosting platform can run its health check.
 const APP_PASSWORD = String(process.env.APP_PASSWORD || "");
+const PUBLIC_PATHS = new Set([
+  "/api/health",
+  "/favicon.ico",
+  "/favicon-32.png",
+  "/icon-192.png",
+  "/icon-512.png",
+  "/apple-touch-icon.png",
+  "/site.webmanifest",
+]);
 if (APP_PASSWORD) {
   const expectedAuth = Buffer.from("hippo:" + APP_PASSWORD, "utf8");
   app.use((req, res, next) => {
-    if (req.path === "/api/health") return next();
+    if (PUBLIC_PATHS.has(req.path)) return next();
     const header = req.headers.authorization || "";
     const [scheme, encoded] = header.split(" ");
     if (scheme === "Basic" && encoded) {
