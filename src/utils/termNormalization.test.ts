@@ -28,3 +28,9 @@ test("adds marketable domain keywords for cartography", () => {
   assert.ok(keywords.includes("cartography"));
   assert.ok(keywords.includes("geospatial"));
 });
+test("maps common Russian professions to English market titles", () => {
+  assert.equal(normalizeSearchRole("Главный бухгалтер"), "Accountant");
+  assert.equal(normalizeSearchRole("сварщик"), "Welder");
+  assert.equal(normalizeSearchRole("маркетолог"), "Marketing Manager");
+  assert.equal(normalizeSearchRole("системный администратор"), "System Administrator");
+});

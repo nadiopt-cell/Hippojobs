@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import {
   Search,
   Sparkles,
@@ -43,7 +43,7 @@ import {
   SavedSearchPreset,
   AlertNotificationItem,
 } from "../types";
-import { DEMO_PROFILES, DEFAULT_SAVED_SEARCHES } from "../data/defaultTemplates";
+import { buildSearchVariants, type SearchVariant } from "../utils/searchVariants";
 import { getAiOverrideBody } from "../utils/aiKeyStore";
 import { exportVacanciesCsv } from "../utils/exportUtils";
 import { getFormattedDate } from "../utils/fileNaming";
@@ -70,69 +70,6 @@ interface JobSearchTabProps {
   onSelectForTailoring: (vacancy: Vacancy) => void;
   onAddToTracker: (vacancy: Vacancy) => void;
 }
-
-const DOMAIN_PRESETS = [
-  {
-    id: "eo-gis",
-    icon: "🛰️",
-    name: "Earth Observation & Forestry GIS",
-    searchMode: "jobs" as SearchMode,
-    role: "Lead Earth Observation & Forest GIS Scientist",
-    locations: "Worldwide Remote / Europe",
-    experienceLevel: "Lead / Principal",
-    workFormat: "all" as const,
-    keywords: "SAR, Sentinel-2, Remote Sensing, Forestry, Google Earth Engine, PyTorch, GDAL, GIS",
-    skills: ["Python", "Remote Sensing", "Forestry", "SAR Analytics", "Sentinel-2", "Google Earth Engine", "PyTorch", "GIS"],
-  },
-  {
-    id: "phd-forestry",
-    icon: "🎓",
-    name: "PhD: Forestry & Remote Sensing",
-    searchMode: "phd" as SearchMode,
-    role: "Doctoral Researcher (PhD) in Forest Remote Sensing",
-    locations: "Europe (ETH Zurich, Wageningen, TUM, SLU Sweden, Finland)",
-    experienceLevel: "Junior / Entry",
-    workFormat: "all" as const,
-    keywords: "PhD, Doctoral, Forestry, Remote Sensing, Earth Observation, LiDAR, SAR, Python",
-    skills: ["Remote Sensing", "Forestry", "GIS", "Python", "Sentinel-2", "LiDAR", "R", "Scientific Writing"],
-  },
-  {
-    id: "postdoc-eo",
-    icon: "🔬",
-    name: "Postdoc: EO & Climate Science",
-    searchMode: "postdoc" as SearchMode,
-    role: "Postdoctoral Researcher in Earth Observation & Ecosystem Monitoring",
-    locations: "Europe / Germany / Switzerland / Netherlands / Sweden",
-    experienceLevel: "Senior (5+ years)",
-    workFormat: "all" as const,
-    keywords: "Postdoc, Postdoctoral, Earth Observation, SAR, Forest Carbon, Deep Learning, Sentinel",
-    skills: ["Earth Observation", "SAR", "Forest Ecology", "Python", "PyTorch", "GIS", "Scientific Publishing"],
-  },
-  {
-    id: "fullstack",
-    icon: "💻",
-    name: "Full-Stack & Cloud",
-    searchMode: "jobs" as SearchMode,
-    role: "Senior Full-Stack Engineer",
-    locations: "Worldwide Remote / Europe",
-    experienceLevel: "Senior (5+ years)",
-    workFormat: "all" as const,
-    keywords: "TypeScript, React, Node.js, Cloud, PostgreSQL, Docker",
-    skills: ["TypeScript", "React", "Node.js", "PostgreSQL", "REST/GraphQL", "Docker", "AWS"],
-  },
-  {
-    id: "fintech",
-    icon: "🏦",
-    name: "Fintech & HighLoad",
-    searchMode: "jobs" as SearchMode,
-    role: "Senior Backend Engineer (HighLoad)",
-    locations: "Казахстан (hh.kz / Алматы / Астана / Remote)",
-    experienceLevel: "Senior (5+ years)",
-    workFormat: "all" as const,
-    keywords: "HighLoad, Microservices, Go, Java, PostgreSQL, Kafka, Kaspi",
-    skills: ["Go / Java", "Microservices", "PostgreSQL", "Kafka", "HighLoad", "Redis"],
-  },
-];
 
 const AVAILABLE_SOURCES = [
   { id: "hh", name: "HeadHunter API (hh.ru / hh.kz)", shortName: "HH", flag: "🇰🇿/🇷🇺" },
@@ -177,11 +114,11 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
   onAddToTracker,
 }) => {
   const [searchMode, setSearchMode] = useState<SearchMode>("jobs");
-  const [role, setRole] = useState(candidateProfile.targetTitle || "Lead Earth Observation & Forest GIS Scientist");
-  const [locations, setLocations] = useState(candidateProfile.location || "Worldwide Remote / Europe");
-  const [experienceLevel, setExperienceLevel] = useState("Lead / Principal");
+  const [role, setRole] = useState(candidateProfile.targetTitle || "");
+  const [locations, setLocations] = useState(candidateProfile.location || "");
+  const [experienceLevel, setExperienceLevel] = useState("");
   const [workFormat, setWorkFormat] = useState<"all" | "remote" | "onsite" | "hybrid">("all");
-  const [keywords, setKeywords] = useState("SAR, Sentinel-2, Remote Sensing, Forestry, Google Earth Engine, PyTorch, GIS");
+  const [keywords, setKeywords] = useState((candidateProfile.skills || []).slice(0, 8).join(", "));
   const [includeKeywords, setIncludeKeywords] = useState("");
   const [excludeKeywords, setExcludeKeywords] = useState("");
 
@@ -195,7 +132,12 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
   // Saved Searches & Alerts state (ROADMAP Day 13 & Day 23)
   const [savedSearches, setSavedSearches] = useState<SavedSearchPreset[]>(() => {
     const raw = localStorage.getItem("hippo_saved_searches");
-    return raw ? JSON.parse(raw) : DEFAULT_SAVED_SEARCHES;
+    if (!raw) return [];
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return [];
+    }
   });
   const [alertsList, setAlertsList] = useState<AlertNotificationItem[]>(() => {
     const raw = localStorage.getItem("hippo_alerts_list");
@@ -247,7 +189,9 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
   const [parseErrorMsg, setParseErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [activeDomainPresetId, setActiveDomainPresetId] = useState<string>("eo-gis");
+  const [activeVariantId, setActiveVariantId] = useState<string | null>(null);
+
+  const searchVariants = useMemo(() => buildSearchVariants(candidateProfile), [candidateProfile]);
 
   // Filter & Pagination states
   const [statusViewFilter, setStatusViewFilter] = useState<"active" | "saved" | "academic" | "alerts" | "rejected">("active");
@@ -512,34 +456,30 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
     return () => clearInterval(interval);
   }, [autoPollingEnabled, savedSearches]);
 
-  const applyDomainPreset = async (preset: (typeof DOMAIN_PRESETS)[0]) => {
-    setActiveDomainPresetId(preset.id);
-    setSearchMode(preset.searchMode);
-    setRole(preset.role);
-    setLocations(preset.locations);
-    setExperienceLevel(preset.experienceLevel);
-    setWorkFormat(preset.workFormat);
-    setKeywords(preset.keywords);
+  const applySearchVariant = async (variant: SearchVariant) => {
+    setActiveVariantId(variant.id);
+    setRole(variant.role);
+    setKeywords(variant.keywords);
     setPositionTypeFilter("all");
-    setCandidateProfile({
-      ...candidateProfile,
-      targetTitle: preset.role,
-      skills: preset.skills,
-    });
 
+    // Variants only change the search query, never the candidate profile.
     await executeSearchRequest({
-      mode: preset.searchMode,
-      role: preset.role,
-      locations: preset.locations,
-      experienceLevel: preset.experienceLevel,
-      workFormat: preset.workFormat,
-      keywords: preset.keywords,
-      skills: preset.skills,
+      mode: searchMode,
+      role: variant.role,
+      locations,
+      experienceLevel,
+      workFormat,
+      keywords: variant.keywords,
+      skills: candidateProfile.skills,
     });
   };
 
   const handleModeSwitch = async (newMode: SearchMode) => {
     setSearchMode(newMode);
+    if (!role.trim()) {
+      setSearchError("Сначала укажите целевую позицию или загрузите резюме.");
+      return;
+    }
     let nextRole = role;
     let nextKeywords = keywords;
 
@@ -568,6 +508,12 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
 
   const handleSearch = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (!role.trim()) {
+      setSearchError(
+        "Укажите целевую позицию или загрузите резюме — без роли поиск вернёт случайные вакансии."
+      );
+      return;
+    }
     await executeSearchRequest({
       mode: searchMode,
       role,
@@ -734,6 +680,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
         setCandidateProfile(data.profile);
         setRole(data.profile.targetTitle || role);
         setKeywords(data.profile.skills?.slice(0, 6).join(", ") || keywords);
+        setLocations(data.profile.location || locations);
         const parsedTitle = data.profile.targetTitle
           ? `Целевая позиция: ${data.profile.targetTitle}.`
           : "Целевая позиция не распознана — заполните её вручную.";
@@ -759,41 +706,6 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
       setParseErrorMsg("Ошибка парсинга: " + err.message);
     } finally {
       setIsParsingResume(false);
-    }
-  };
-
-  const recalculateVacanciesForProfile = (profile: CandidateProfile, nextMode: SearchMode, nextRole: string, nextKeywords: string) => {
-    setVacancies((prev) =>
-      prev.map((v) => {
-        const analysis = computeExplainableMatch(v, profile, {
-          role: nextRole,
-          keywords: nextKeywords,
-          searchMode: nextMode,
-        });
-        return {
-          ...v,
-          matchScore: analysis.overallScore,
-          matchAnalysis: analysis,
-        };
-      })
-    );
-  };
-
-  const loadDemoProfile = (key: string) => {
-    const demo = DEMO_PROFILES[key];
-    if (demo) {
-      const nextMode: SearchMode = key === "academic-researcher" ? "phd" : "jobs";
-      const nextRole = demo.targetTitle;
-      const nextKeywords = demo.skills.slice(0, 7).join(", ");
-      setCandidateProfile(demo);
-      setRole(nextRole);
-      setKeywords(nextKeywords);
-      setSearchMode(nextMode);
-      recalculateVacanciesForProfile(demo, nextMode, nextRole, nextKeywords);
-      setBatchActionMsg(
-        `Профиль переключен на «${demo.fullName}» (${demo.targetTitle}). Explainable AI-матчинг пересчитан для всех ${vacancies.length} позиций!`
-      );
-      setTimeout(() => setBatchActionMsg(null), 4000);
     }
   };
 
@@ -1005,7 +917,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Top Banner: Profile Summary, Demo CV Switcher & Resume Upload */}
+      {/* Top Banner: Profile Summary & Resume Upload */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="flex items-start gap-3.5">
@@ -1017,15 +929,23 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                 <h2 className="text-base sm:text-lg font-bold text-slate-900">
                   {candidateProfile.fullName || "Кандидат"}
                 </h2>
-                <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
-                  {candidateProfile.targetTitle}
-                </span>
+                {candidateProfile.targetTitle && (
+                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700">
+                    {candidateProfile.targetTitle}
+                  </span>
+                )}
               </div>
-              <p className="text-xs text-slate-500 mt-1 max-w-2xl line-clamp-2">
-                {candidateProfile.summary}
-              </p>
+              {candidateProfile.summary ? (
+                <p className="text-xs text-slate-500 mt-1 max-w-2xl line-clamp-2">
+                  {candidateProfile.summary}
+                </p>
+              ) : (
+                <p className="text-xs text-slate-500 mt-1">
+                  Загрузите резюме — вакансии, варианты поиска и оценка совпадения соберутся из вашего профиля.
+                </p>
+              )}
               <div className="flex items-center gap-1.5 flex-wrap mt-2">
-                {candidateProfile.skills.slice(0, 7).map((skill, idx) => (
+                {(candidateProfile.skills || []).slice(0, 7).map((skill, idx) => (
                   <span
                     key={idx}
                     className="text-[11px] font-medium bg-blue-50 text-blue-700 px-2 py-0.5 rounded-md"
@@ -1044,45 +964,6 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
 
           {/* Quick CV Switcher & Upload */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 lg:shrink-0">
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-xl border border-slate-200 text-xs">
-              <button
-                type="button"
-                onClick={() => loadDemoProfile("eo-forestry-gis")}
-                className={`px-2.5 py-1.5 rounded-lg font-medium transition-all cursor-pointer ${
-                  candidateProfile.fullName.includes("Nadezhda")
-                    ? "bg-white text-emerald-800 font-bold shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-                title="Профиль GIS / Remote Sensing / Forestry (ROADMAP CV 2)"
-              >
-                🌲 CV: GIS/Forestry
-              </button>
-              <button
-                type="button"
-                onClick={() => loadDemoProfile("academic-researcher")}
-                className={`px-2.5 py-1.5 rounded-lg font-medium transition-all cursor-pointer ${
-                  candidateProfile.fullName.includes("Volkova")
-                    ? "bg-white text-purple-800 font-bold shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-                title="Академический профиль PhD / Postdoc (ROADMAP CV 3)"
-              >
-                🎓 CV: Academic
-              </button>
-              <button
-                type="button"
-                onClick={() => loadDemoProfile("fullstack-engineer")}
-                className={`px-2.5 py-1.5 rounded-lg font-medium transition-all cursor-pointer ${
-                  candidateProfile.fullName.includes("Alexey")
-                    ? "bg-white text-blue-800 font-bold shadow-xs"
-                    : "text-slate-600 hover:text-slate-900"
-                }`}
-                title="Профиль Full-Stack Engineer (ROADMAP CV 1)"
-              >
-                💻 CV: Tech
-              </button>
-            </div>
-
             <button
               onClick={() => setResumeModalOpen(true)}
               className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-blue-600 text-white hover:bg-blue-700 transition-colors shadow-xs cursor-pointer"
@@ -1135,30 +1016,37 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
           </div>
         </div>
 
-        {/* Domain Quick Presets */}
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-          {DOMAIN_PRESETS.map((preset) => {
-            const isActive = activeDomainPresetId === preset.id && searchMode === preset.searchMode;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => applyDomainPreset(preset)}
-                className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
-                  isActive
-                    ? "bg-blue-600/90 border-blue-400 ring-2 ring-blue-400/40 text-white shadow-sm"
-                    : "bg-slate-800/80 border-slate-700/80 hover:bg-slate-800 text-slate-200"
-                }`}
-              >
-                <div className="flex items-center gap-2 mb-1">
-                  <span className="text-base">{preset.icon}</span>
-                  <span className="text-xs font-bold leading-tight truncate">{preset.name}</span>
-                </div>
-                <div className="text-[10px] text-slate-300 line-clamp-1 opacity-90">{preset.role}</div>
-              </button>
-            );
-          })}
-        </div>
+        {/* Universal quick variants: built from the parsed CV, no hard-coded professions */}
+        {searchVariants.length > 0 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            {searchVariants.map((variant) => {
+              const isActive = activeVariantId === variant.id;
+              return (
+                <button
+                  key={variant.id}
+                  type="button"
+                  onClick={() => applySearchVariant(variant)}
+                  className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer ${
+                    isActive
+                      ? "bg-blue-600/90 border-blue-400 ring-2 ring-blue-400/40 text-white shadow-sm"
+                      : "bg-slate-800/80 border-slate-700/80 hover:bg-slate-800 text-slate-200"
+                  }`}
+                  title={variant.hint}
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-base">{variant.icon}</span>
+                    <span className="text-xs font-bold leading-tight truncate">{variant.label}</span>
+                  </div>
+                  <div className="text-[10px] text-slate-300 line-clamp-1 opacity-90">{variant.role}</div>
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-dashed border-slate-700/80 px-3 py-2.5 text-xs text-slate-300">
+            Загрузите резюме — три варианта поиска соберутся из вашего профиля автоматически.
+          </div>
+        )}
       </div>
 
       {/* SAVED SEARCHES & ALERTS BAR (ROADMAP Day 13 & Day 23) */}
@@ -1206,7 +1094,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                   type="text"
                   value={newSearchName}
                   onChange={(e) => setNewSearchName(e.target.value)}
-                  placeholder="Название (напр. 🌲 GIS / Europe)..."
+                  placeholder="Название поиска (напр. Remote EU)"
                   className="text-xs px-2.5 py-1 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-indigo-500"
                 />
                 <button
@@ -1253,6 +1141,12 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
           </div>
         )}
 
+        {savedSearches.length === 0 && (
+          <p className="text-xs text-slate-500">
+            Пока пусто. Настройте параметры ниже и нажмите «Сохранить текущий фильтр».
+          </p>
+        )}
+
         <div className="flex items-center gap-2 flex-wrap">
           {savedSearches.map((preset) => (
             <div
@@ -1278,16 +1172,14 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                 <Bell className="w-3 h-3" />
               </button>
 
-              {savedSearches.length > 1 && (
-                <button
-                  type="button"
-                  onClick={() => handleDeleteSavedSearch(preset.id)}
-                  className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
-                  title="Удалить сохраненный поиск"
-                >
-                  <Trash2 className="w-3 h-3" />
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => handleDeleteSavedSearch(preset.id)}
+                className="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                title="Удалить сохраненный поиск"
+              >
+                <Trash2 className="w-3 h-3" />
+              </button>
             </div>
           ))}
         </div>
@@ -1319,7 +1211,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                 type="text"
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
-                placeholder="Lead Earth Observation Scientist"
+                placeholder="Например: Product Manager, GIS Analyst, Бухгалтер"
                 className="w-full text-xs sm:text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -1332,7 +1224,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                 type="text"
                 value={locations}
                 onChange={(e) => setLocations(e.target.value)}
-                placeholder="Worldwide Remote / Европа / ETH Zurich / WUR"
+                placeholder="Например: Remote / Европа / Алматы"
                 className="w-full text-xs sm:text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
               />
             </div>
@@ -1346,10 +1238,11 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                 onChange={(e) => setExperienceLevel(e.target.value)}
                 className="w-full text-xs sm:text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500 bg-white"
               >
-                <option value="Lead / Principal">Lead / Principal / PI</option>
-                <option value="Senior (5+ years)">Senior (5+ years) / Postdoc</option>
-                <option value="Mid-Level (3-5 years)">Mid-Level (3-5 years)</option>
+                <option value="">Любой уровень</option>
                 <option value="Junior / Entry">Junior / PhD Candidate / Entry</option>
+                <option value="Mid-Level (3-5 years)">Mid-Level (3-5 years)</option>
+                <option value="Senior (5+ years)">Senior (5+ years) / Postdoc</option>
+                <option value="Lead / Principal">Lead / Principal / PI</option>
               </select>
             </div>
 
@@ -1361,7 +1254,7 @@ export const JobSearchTab: React.FC<JobSearchTabProps> = ({
                 type="text"
                 value={keywords}
                 onChange={(e) => setKeywords(e.target.value)}
-                placeholder="Forestry, SAR, Sentinel-2, PyTorch, GIS"
+                placeholder="Например: SQL, Python, Excel"
                 className="w-full text-xs sm:text-sm px-3 py-2 rounded-lg border border-slate-300 focus:outline-hidden focus:ring-2 focus:ring-blue-500"
               />
             </div>

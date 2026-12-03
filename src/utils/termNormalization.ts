@@ -8,9 +8,60 @@ function hasWord(text: string, word: string): boolean {
   return new RegExp(`(^|[^a-zа-яё0-9])${escaped}([^a-zа-яё0-9]|$)`, "i").test(text);
 }
 
+/**
+ * Common Russian profession names -> marketable English titles.
+ * Order matters: the first match wins. Domain-specific titles (GIS, forestry,
+ * ecology) are handled below and must not be caught here.
+ */
+const RU_ROLE_TRANSLATIONS: Array<[RegExp, string]> = [
+  [/бухгалтер/i, "Accountant"],
+  [/аудитор/i, "Auditor"],
+  [/маркетолог/i, "Marketing Manager"],
+  [/менеджер по продажам|продажник|специалист по продажам/i, "Sales Manager"],
+  [/менеджер по закупкам|закупщик/i, "Procurement Manager"],
+  [/сварщик/i, "Welder"],
+  [/водител|машинист/i, "Driver"],
+  [/учител|преподавател/i, "Teacher"],
+  [/воспитател/i, "Kindergarten Teacher"],
+  [/врач|терапевт|хирург/i, "Physician"],
+  [/медсестр|фельдшер/i, "Nurse"],
+  [/юрист|адвокат|юрисконсульт/i, "Lawyer"],
+  [/дизайнер/i, "Designer"],
+  [/аналитик данных|дата-аналитик|data analyst/i, "Data Analyst"],
+  [/тестировщик|qa-инженер|qa engineer/i, "QA Engineer"],
+  [/системный администратор|сисадмин|sysadmin/i, "System Administrator"],
+  [/инженер-строител|гражданск[а-яё]*\s+инженер/i, "Civil Engineer"],
+  [/экономист/i, "Economist"],
+  [/логист/i, "Logistics Specialist"],
+  [/кадровик|hr-менеджер|эйчар/i, "HR Specialist"],
+  [/копирайтер/i, "Copywriter"],
+  [/переводчик/i, "Translator"],
+  [/фотограф/i, "Photographer"],
+  [/повар|шеф-повар/i, "Chef"],
+  [/электрик/i, "Electrician"],
+  [/механик/i, "Mechanic"],
+  [/агроном/i, "Agronomist"],
+  [/ветеринар/i, "Veterinarian"],
+  [/психолог/i, "Psychologist"],
+  [/архитектор/i, "Architect"],
+  [/продакт|product manager/i, "Product Manager"],
+  [/проектный менеджер|руководитель проект|project manager/i, "Project Manager"],
+  [/разработчик|программист/i, "Software Engineer"],
+];
+
+function translateRussianRole(text: string): string | null {
+  for (const [pattern, title] of RU_ROLE_TRANSLATIONS) {
+    if (pattern.test(text)) return title;
+  }
+  return null;
+}
+
 export function normalizeSearchRole(role: string): string {
   const text = String(role || "").trim();
   if (!text || !/[а-яё]/i.test(text)) return text;
+
+  const translated = translateRussianRole(text);
+  if (translated) return translated;
 
   const domains = new Set<
     "cartography" | "gis" | "remote" | "forestry" | "ecology" | "geoscience" | "academic"
