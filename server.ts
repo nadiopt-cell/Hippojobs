@@ -252,6 +252,8 @@ async function callAIJSON(
       { role: "system", content: `${params.system} Return only valid JSON.` },
       { role: "user", content: params.prompt },
     ];
+    // Long tailoring answers (CV + letter + notes) exceed provider defaults.
+    const maxOutputTokens = Math.max(1024, Number(process.env.AI_MAX_OUTPUT_TOKENS) || 8192);
     const send = (jsonMode: boolean) =>
       fetch(`${baseUrl}/chat/completions`, {
         method: "POST",
@@ -259,6 +261,7 @@ async function callAIJSON(
         body: JSON.stringify({
           model,
           messages,
+          max_tokens: maxOutputTokens,
           ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
         }),
         signal: AbortSignal.timeout(120000),
@@ -282,7 +285,20 @@ async function callAIJSON(
       );
     }
     const data = (await res.json()) as any;
-    return parseJsonLoose(data?.choices?.[0]?.message?.content || "{}");
+    const choice = data?.choices?.[0];
+    const content = String(choice?.message?.content || "{}");
+    if (choice?.finish_reason === "length") {
+      throw new Error(
+        `Ответ модели обрезан по лимиту вывода (${content.length} символов). Увеличьте AI_MAX_OUTPUT_TOKENS или выберите модель с большим лимитом.`
+      );
+    }
+    try {
+      return parseJsonLoose(content);
+    } catch {
+      throw new Error(
+        `Модель вернула невалидный JSON (${content.length} символов, finish_reason=${choice?.finish_reason || "unknown"}).`
+      );
+    }
   }
 
   const client = override
