@@ -145,7 +145,7 @@ export const TailorTab: React.FC<TailorTabProps> = ({
           res.isFallback
             ? res.fallbackReason === "ai_key_required"
               ? "AI-ключ не подключён: сгенерирован шаблонный черновик. Подключите ключ в шапке, чтобы получить адаптацию под вакансию."
-              : "AI-провайдер недоступен (ключ или регион). Сгенерирован шаблонный черновик; проверьте ключ или выберите OpenAI-совместимый провайдер."
+              : `AI-провайдер недоступен${res.fallbackDetail ? `: ${res.fallbackDetail}` : ""}. Сгенерирован шаблонный черновик; проверьте ключ, модель или Base URL.`
             : null
         );
         const date = res.date || currentDate;

@@ -248,22 +248,38 @@ async function callAIJSON(
     if (!apiKey) throw new AiNotConfiguredError();
 
     await assertSafeAiBaseUrl(baseUrl, ALLOW_PRIVATE_AI_BASE_URL);
-    const res = await fetch(`${baseUrl}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        model,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: `${params.system} Return only valid JSON.` },
-          { role: "user", content: params.prompt },
-        ],
-      }),
-      signal: AbortSignal.timeout(120000),
-    });
+    const messages = [
+      { role: "system", content: `${params.system} Return only valid JSON.` },
+      { role: "user", content: params.prompt },
+    ];
+    const send = (jsonMode: boolean) =>
+      fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model,
+          messages,
+          ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
+        }),
+        signal: AbortSignal.timeout(120000),
+      });
+
+    let res = await send(true);
+    let providerDetail = "";
     if (!res.ok) {
-      await res.text().catch(() => "");
-      throw new Error(`OpenAI-compatible API HTTP ${res.status}`);
+      providerDetail = redactSecrets(await res.text().catch(() => "")).slice(0, 300);
+      // Some OpenAI-compatible models (e.g. Qwen on Groq) reject JSON mode.
+      if (res.status === 400) {
+        res = await send(false);
+        if (!res.ok) {
+          providerDetail = redactSecrets(await res.text().catch(() => "")).slice(0, 300) || providerDetail;
+        }
+      }
+    }
+    if (!res.ok) {
+      throw new Error(
+        `OpenAI-compatible API HTTP ${res.status}${providerDetail ? ": " + providerDetail : ""}`
+      );
     }
     const data = (await res.json()) as any;
     return parseJsonLoose(data?.choices?.[0]?.message?.content || "{}");
@@ -3386,6 +3402,10 @@ Return JSON adhering to schema.`;
         isFallback: true,
         aiUsed: false,
         fallbackReason,
+        fallbackDetail:
+          fallbackReason === "provider_error"
+            ? redactSecrets(aiErr?.message || aiErr).slice(0, 200)
+            : undefined,
       });
     }
   } catch (error: any) {
