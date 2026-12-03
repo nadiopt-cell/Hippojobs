@@ -1,5 +1,6 @@
 import express from "express";
 import path from "path";
+import crypto from "crypto";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import mammoth from "mammoth";
@@ -42,7 +43,7 @@ function decodeHtmlEntities(input: string = ""): string {
 dotenv.config();
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 const MAX_RESUME_BYTES = 10 * 1024 * 1024;
 const MAX_PDF_PAGES = 50;
 const MAX_EXTRACTED_CHARS = 200_000;
@@ -68,6 +69,27 @@ app.use((_req, res, next) => {
   }
   next();
 });
+
+// Optional HTTP Basic auth for public deployments.
+// Disabled when APP_PASSWORD is empty (local development). /api/health stays
+// open so the hosting platform can run its health check.
+const APP_PASSWORD = String(process.env.APP_PASSWORD || "");
+if (APP_PASSWORD) {
+  const expectedAuth = Buffer.from("hippo:" + APP_PASSWORD, "utf8");
+  app.use((req, res, next) => {
+    if (req.path === "/api/health") return next();
+    const header = req.headers.authorization || "";
+    const [scheme, encoded] = header.split(" ");
+    if (scheme === "Basic" && encoded) {
+      const actual = Buffer.from(encoded, "base64");
+      if (actual.length === expectedAuth.length && crypto.timingSafeEqual(actual, expectedAuth)) {
+        return next();
+      }
+    }
+    res.setHeader("WWW-Authenticate", 'Basic realm="HippoJobs", charset="UTF-8"');
+    return res.status(401).json({ success: false, error: "Требуется пароль" });
+  });
+}
 
 // Route-specific request size limits before parsing (resume uploads may be large).
 app.use((req, res, next) => {
@@ -2564,7 +2586,7 @@ app.get("/api/sources/health", async (_req, res) => {
 app.post("/api/vacancies/search", async (req, res) => {
   try {
     const {
-      role = "Software Engineer",
+      role = "",
       locations = "Worldwide / Remote",
       experienceLevel = "Mid-Senior",
       workFormat = "all",
@@ -2577,6 +2599,13 @@ app.post("/api/vacancies/search", async (req, res) => {
       targetSources = [],
       candidateProfile = null,
     } = req.body;
+
+    if (!String(role || "").trim()) {
+      return res.status(400).json({
+        success: false,
+        error: "Укажите целевую позицию или загрузите резюме — без роли поиск вернёт случайные вакансии.",
+      });
+    }
 
     const currentDate = new Date().toISOString().split("T")[0];
     const mode: SearchMode = ["jobs", "phd", "postdoc", "academic_all"].includes(searchMode)
