@@ -154,6 +154,9 @@ test("research profile rejects pure engineering roles from EO and tech boards", 
     "Multigres Engineer",
     "Projektmanager (m/w/d) Windenergie",
     "Master Thesis: Minimizing Spatial Averaging Uncertainty",
+    "Product Lead - Infrastructure",
+    "Member of Technical Staff",
+    "Windparkplaner (m/w/d)",
   ];
   for (const title of titles) {
     assert.equal(

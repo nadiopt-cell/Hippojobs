@@ -398,11 +398,23 @@ export function isUniversallyRelevantJob(
   // 2. Detect job track
   const jobTrack = detectJobTrack(jobTitle, jobReqs, jobDesc);
   const candidateIsResearch = isResearchCandidate(ctx);
+  const domainTokens = extractDomainTokens(ctx);
 
   // A research/scientific query must not return pure engineering or ops roles
   // just because they sit on an EO/climate company board.
   if (candidateIsResearch && jobTrack === "TECH_RND" && isEngineeringOnlyTitle(jobTitle)) {
     return false;
+  }
+
+  // The title itself must look like a research or domain role ("Member of
+  // Technical Staff" or "Product Lead" is noise even at a climate company).
+  if (candidateIsResearch) {
+    const titleLower = jobTitle.toLowerCase();
+    const titleRelevant =
+      RESEARCH_TITLE_SIGNAL.test(jobTitle) || domainTokens.some((tok) => titleLower.includes(tok));
+    if (!titleRelevant) {
+      return false;
+    }
   }
 
   if (!candidateTracks.has("SALES_COMMERCIAL") && jobTrack === "SALES_COMMERCIAL") return false;
@@ -429,7 +441,6 @@ export function isUniversallyRelevantJob(
   }
 
   // 4. Domain & Specialty Relevance Check
-  const domainTokens = extractDomainTokens(ctx);
   if (domainTokens.length === 0) {
     return true;
   }
