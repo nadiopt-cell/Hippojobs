@@ -4,7 +4,7 @@
  */
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { computeExplainableMatch, isUniversallyRelevantJob } from "./relevanceEngine";
+import { computeExplainableMatch, inferPositionType, isUniversallyRelevantJob } from "./relevanceEngine";
 import type { CandidateProfile, Vacancy } from "../types";
 
 const gisProfile: CandidateProfile = {
@@ -122,4 +122,90 @@ test("marketing and sales roles are excluded for an engineering query", () => {
     ),
     true
   );
+});
+
+const researchProfile: CandidateProfile = {
+  ...gisProfile,
+  targetTitle: "Spatial Data Scientist & Environmental Researcher",
+  summary: "Researcher in spatial data science and environmental monitoring.",
+  skills: ["GIS", "Remote Sensing", "Python", "Spatial Analysis", "Environmental Science"],
+  education: [{ degree: "PhD in Environmental Science", institution: "University", year: "2020" }],
+};
+
+const researchCtx = {
+  role: "Spatial Data Scientist & Environmental Researcher",
+  keywords: "GIS, Remote Sensing, Spatial Analysis, Environmental Research",
+  candidateSkills: "GIS, Remote Sensing, Python, Spatial Analysis",
+  searchMode: "jobs" as const,
+};
+
+test("research profile rejects pure engineering roles from EO and tech boards", () => {
+  const titles = [
+    "SRE - Security & Compliance",
+    "AI Platform Engineer",
+    "Support Engineer (EMEA)",
+    "Engineering Manager, Machine Learning",
+    "Senior Full Stack Engineer",
+    "Senior Security Engineer",
+    "Customer Solution Architect (AMER)",
+    "Staff Data Engineer",
+  ];
+  for (const title of titles) {
+    assert.equal(
+      isUniversallyRelevantJob({ title, company: "Sylvera" }, researchCtx),
+      false,
+      "must reject: " + title
+    );
+  }
+});
+
+test("research profile keeps research and geospatial science roles", () => {
+  assert.equal(
+    isUniversallyRelevantJob(
+      {
+        title: "Research Scientist, Geospatial",
+        company: "Planet Labs",
+        description: "Satellite remote sensing and GIS for environmental monitoring.",
+      },
+      researchCtx
+    ),
+    true
+  );
+  assert.equal(
+    isUniversallyRelevantJob(
+      {
+        title: "Geospatial Data Scientist",
+        company: "Planet Labs",
+        description: "Earth observation, spatial analysis and environmental datasets.",
+      },
+      researchCtx
+    ),
+    true
+  );
+});
+
+test("engineering vacancy is capped for a research profile", () => {
+  const analysis = computeExplainableMatch(
+    {
+      title: "SRE - Security & Compliance",
+      company: "Sylvera",
+      description:
+        "Python, Kubernetes, security, compliance and environmental markets. GIS and remote sensing data pipelines.",
+      keyRequirements: ["Python", "Security"],
+    },
+    researchProfile,
+    {
+      role: "Spatial Data Scientist & Environmental Researcher",
+      keywords: "GIS, Remote Sensing",
+      workFormat: "all",
+    }
+  );
+  assert.ok(analysis.overallScore <= 45, "expected <= 45, got " + analysis.overallScore);
+  assert.ok(analysis.warnings.some((w) => w.label.includes("Другая функция")));
+});
+
+test("research scientist titles are classified as researcher", () => {
+  assert.equal(inferPositionType("Research Scientist, Geospatial"), "researcher");
+  assert.equal(inferPositionType("Environmental Scientist"), "researcher");
+  assert.equal(inferPositionType("Data Scientist, Product"), "job");
 });

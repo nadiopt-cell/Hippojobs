@@ -178,6 +178,14 @@ export function inferPositionType(title: string = "", description: string = "", 
     return "researcher";
   }
 
+  // 3.1 Research scientist / researcher titles (industry and academia)
+  if (
+    /\b(research\s*scientist|researcher|scientist)\b/i.test(titleLower) &&
+    !/\b(data|product|marketing|sales)\s+scientist\b/i.test(titleLower)
+  ) {
+    return "researcher";
+  }
+
   // 4. Internship / Working student
   if (/\b(intern|internship|стажер|стажировка|working\s*student|werkstudent|trainee)\b/i.test(titleLower)) {
     return "internship";
@@ -290,6 +298,50 @@ export function extractDomainTokens(ctx: CandidateQueryContext): string[] {
 /**
  * Universal Relevancy Filter for Job & Academic Listings
  */
+/** True when the query targets a research/academic role rather than an industry job. */
+export function isResearchCandidate(ctx: CandidateQueryContext): boolean {
+  if (ctx.searchMode === "phd" || ctx.searchMode === "postdoc" || ctx.searchMode === "academic_all") {
+    return true;
+  }
+  const skills = Array.isArray(ctx.candidateSkills)
+    ? ctx.candidateSkills.join(" ")
+    : ctx.candidateSkills || "";
+  const text = `${ctx.role || ""} ${ctx.keywords || ""} ${skills}`;
+  return /\b(phd|doctoral|postdoc|postdoctoral|researcher|research\s+scientist|scientist|professor|lecturer|academic)\b/i.test(
+    text
+  );
+}
+
+const RESEARCH_TITLE_SIGNAL = /\b(research|researcher|scientist|postdoc|postdoctoral|phd|doctoral)\b/i;
+const ENGINEERING_ONLY_TITLE =
+  /\b(software|platform|security|support|sre|site\s+reliability|devops|infrastructure|backend|frontend|full[\s-]?stack|mobile|ios|android|qa|test|cloud|data|machine\s+learning|ml|ai)\s+(engineer|engineering|developer|architect|manager|administrator)\b/i;
+
+/** Pure engineering/ops titles are not a match for a research profile. */
+export function isEngineeringOnlyTitle(title: string): boolean {
+  const text = String(title || "");
+  if (RESEARCH_TITLE_SIGNAL.test(text)) return false;
+  return (
+    ENGINEERING_ONLY_TITLE.test(text) ||
+    /^\s*(sre|devops)\b/i.test(text) ||
+    /\bengineering\s+(manager|lead|director)\b/i.test(text) ||
+    /\bsolution(s)?\s+architect\b/i.test(text)
+  );
+}
+
+export type WorkFamily = "research" | "engineering" | "data" | "other";
+
+export function detectWorkFamily(text: string): WorkFamily {
+  const t = String(text || "").toLowerCase();
+  if (/\b(research|researcher|scientist|postdoc|postdoctoral|phd|doctoral|professor|academic)\b/.test(t)) {
+    return "research";
+  }
+  if (/\b(engineer|engineering|developer|sre|devops|architect|administrator)\b/.test(t)) {
+    return "engineering";
+  }
+  if (/\b(data\s+(analyst|scientist)|analytics)\b/.test(t)) return "data";
+  return "other";
+}
+
 export function isUniversallyRelevantJob(
   job: {
     title: string;
@@ -304,7 +356,10 @@ export function isUniversallyRelevantJob(
   const jobReqs = job.keyRequirements || [];
   const jobCompany = job.company || "";
   const jobDesc = job.description || "";
-  const fullJobText = `${jobTitle} ${jobReqs.join(" ")} ${jobCompany} ${jobDesc}`.toLowerCase();
+  // Domain relevance must come from the vacancy itself, not from the company
+  // brand: "Software Engineer" at Planet Labs is still a software role.
+  const domainText = `${jobTitle} ${jobReqs.join(" ")} ${jobDesc}`.toLowerCase();
+  const fullJobText = `${domainText} ${jobCompany}`.toLowerCase();
 
   // Check user's explicit excludeKeywords
   if (ctx.excludeKeywords && ctx.excludeKeywords.trim().length > 0) {
@@ -344,6 +399,13 @@ export function isUniversallyRelevantJob(
   const candidateTracks = detectCandidateTrack(ctx);
   // 2. Detect job track
   const jobTrack = detectJobTrack(jobTitle, jobReqs, jobDesc);
+  const candidateIsResearch = isResearchCandidate(ctx);
+
+  // A research/scientific query must not return pure engineering or ops roles
+  // just because they sit on an EO/climate company board.
+  if (candidateIsResearch && jobTrack === "TECH_RND" && isEngineeringOnlyTitle(jobTitle)) {
+    return false;
+  }
 
   if (!candidateTracks.has("SALES_COMMERCIAL") && jobTrack === "SALES_COMMERCIAL") return false;
   if (!candidateTracks.has("PRODUCT_DESIGN") && jobTrack === "PRODUCT_DESIGN") return false;
@@ -374,7 +436,7 @@ export function isUniversallyRelevantJob(
     return true;
   }
 
-  const hasDomainOverlap = domainTokens.some((tok) => fullJobText.includes(tok));
+  const hasDomainOverlap = domainTokens.some((tok) => domainText.includes(tok));
 
   // Specialized Earth Observation / Remote Sensing / Forestry check
   const isEOCandidate = domainTokens.some((t) =>
@@ -384,12 +446,16 @@ export function isUniversallyRelevantJob(
   if (isEOCandidate) {
     const isEOJob =
       /\b(earth\s*observation|remote\s*sensing|gis|geospatial|satellite|sar|sentinel|landsat|gdal|rasterio|geodata|spatial|photogrammetry|cartography|mapping|space|orbit|planetary|geodesy|qgis|arcgis|esri|mapbox|carto|planet|up42|liveeo|eomap|iceye|spire|kayrros|satellogic|maxar|esa|dlr|blacksky|capella|pixxel|planetek|telespazio|fugro|woolpert|nv5|gaf|orbica|forest|forestry|ecology|environmental|biomass|lidar|canopy|climate|carbon)\b/i.test(
-        fullJobText
+        domainText
       );
     if (!isEOJob) return false;
   }
 
-  return hasDomainOverlap || jobTrack === "TECH_RND" || jobTrack === "ACADEMIC_RESEARCH";
+  return (
+    hasDomainOverlap ||
+    jobTrack === "ACADEMIC_RESEARCH" ||
+    (jobTrack === "TECH_RND" && !candidateIsResearch)
+  );
 }
 
 /**
@@ -800,10 +866,22 @@ export function computeExplainableMatch(
   ];
   const knownFactors = factors.filter((f) => f.known);
   const knownWeight = knownFactors.reduce((sum, f) => sum + f.weight, 0);
-  const overallScore =
+  let overallScore =
     knownWeight > 0
       ? clampScore(knownFactors.reduce((sum, f) => sum + f.score * f.weight, 0) / knownWeight)
       : 50;
+  const roleFamily = detectWorkFamily(queryCtx?.role || profile.targetTitle || "");
+  const jobFamily = detectWorkFamily(vacancy.title || "");
+  if (roleFamily === "research" && jobFamily === "engineering") {
+    overallScore = Math.min(overallScore, 45);
+    warnings.unshift({
+      icon: "🧭",
+      label: "Другая функция: инженерная вакансия",
+      severity: "warning",
+      detail: "Целевая роль — исследовательская, а вакансия — инженерная",
+    });
+  }
+
   const confidence =
     knownFactors.length >= 4 && knownWeight >= 0.6
       ? "high"
