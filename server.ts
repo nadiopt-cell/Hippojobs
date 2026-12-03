@@ -2483,9 +2483,10 @@ app.post("/api/ai-test", async (req, res) => {
         signal: AbortSignal.timeout(20000),
       });
       if (!r.ok) {
+        const detail = redactSecrets(await r.text().catch(() => "")).slice(0, 240);
         return res.status(400).json({
           success: false,
-          error: `API отклонил ключ (HTTP ${r.status}). Проверьте ключ, модель и Base URL.`,
+          error: `API отклонил ключ (HTTP ${r.status})${detail ? ": " + detail : ""}. Проверьте ключ, модель и Base URL.`,
         });
       }
       return res.json({ success: true, provider: "openai", model });
