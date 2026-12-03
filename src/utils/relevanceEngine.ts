@@ -313,18 +313,16 @@ export function isResearchCandidate(ctx: CandidateQueryContext): boolean {
 }
 
 const RESEARCH_TITLE_SIGNAL = /\b(research|researcher|scientist|postdoc|postdoctoral|phd|doctoral)\b/i;
-const ENGINEERING_ONLY_TITLE =
-  /\b(software|platform|security|support|sre|site\s+reliability|devops|infrastructure|backend|frontend|full[\s-]?stack|mobile|ios|android|qa|test|cloud|data|machine\s+learning|ml|ai)\s+(engineer|engineering|developer|architect|manager|administrator)\b/i;
+const NON_RESEARCH_TITLE =
+  /\b(account|project|program|product|sales|marketing)\s+manager\b|\bprojektmanager\b|\btechnical\s+account\b|\b(master|bachelor)\s*thesis\b|\bworking\s+student\b|\bintern(ship)?\b|\btrainee\b/i;
 
-/** Pure engineering/ops titles are not a match for a research profile. */
+/** Engineering/ops/manager/thesis titles are not a match for a research profile. */
 export function isEngineeringOnlyTitle(title: string): boolean {
   const text = String(title || "");
   if (RESEARCH_TITLE_SIGNAL.test(text)) return false;
   return (
-    ENGINEERING_ONLY_TITLE.test(text) ||
-    /^\s*(sre|devops)\b/i.test(text) ||
-    /\bengineering\s+(manager|lead|director)\b/i.test(text) ||
-    /\bsolution(s)?\s+architect\b/i.test(text)
+    /\b(engineer|engineering|developer|sre|devops|architect|administrator)\b/i.test(text) ||
+    NON_RESEARCH_TITLE.test(text)
   );
 }
 

@@ -149,6 +149,11 @@ test("research profile rejects pure engineering roles from EO and tech boards", 
     "Senior Security Engineer",
     "Customer Solution Architect (AMER)",
     "Staff Data Engineer",
+    "Technical Account Manager (APJ)",
+    "Senior Structural Analysis Engineer",
+    "Multigres Engineer",
+    "Projektmanager (m/w/d) Windenergie",
+    "Master Thesis: Minimizing Spatial Averaging Uncertainty",
   ];
   for (const title of titles) {
     assert.equal(
