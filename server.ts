@@ -280,9 +280,13 @@ async function callAIJSON(
       }
     }
     if (!res.ok) {
-      throw new Error(
-        `OpenAI-compatible API HTTP ${res.status}${providerDetail ? ": " + providerDetail : ""}`
-      );
+      const prefix =
+        res.status === 402
+          ? "Баланс AI-провайдера не активирован или исчерпан (HTTP 402)"
+          : res.status === 429
+          ? "Лимит запросов AI-провайдера (HTTP 429)"
+          : `OpenAI-compatible API HTTP ${res.status}`;
+      throw new Error(`${prefix}${providerDetail ? ": " + providerDetail : ""}`);
     }
     const data = (await res.json()) as any;
     const choice = data?.choices?.[0];
@@ -2484,9 +2488,15 @@ app.post("/api/ai-test", async (req, res) => {
       });
       if (!r.ok) {
         const detail = redactSecrets(await r.text().catch(() => "")).slice(0, 240);
+        const prefix =
+          r.status === 402
+            ? "Провайдер требует пополнения баланса (HTTP 402)"
+            : r.status === 401
+            ? "Ключ отклонён (HTTP 401)"
+            : "API отклонил запрос";
         return res.status(400).json({
           success: false,
-          error: `API отклонил ключ (HTTP ${r.status})${detail ? ": " + detail : ""}. Проверьте ключ, модель и Base URL.`,
+          error: `${prefix}${detail ? ": " + detail : ""}. Проверьте ключ, модель, Base URL и баланс провайдера.`,
         });
       }
       return res.json({ success: true, provider: "openai", model });
